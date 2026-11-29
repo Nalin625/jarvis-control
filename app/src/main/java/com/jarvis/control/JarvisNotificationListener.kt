@@ -52,6 +52,9 @@ class JarvisNotificationListener : NotificationListenerService() {
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
         if (title.isBlank() && text.isBlank()) return
 
+        // quick reply: a message with an inline reply box also gets a Jarvis card with a Reply box
+        if (!sbn.isOngoing) try { QuickReply.remember(applicationContext, sbn) } catch (e: Exception) { }
+
         val appName = try {
             packageManager.getApplicationLabel(
                 packageManager.getApplicationInfo(sbn.packageName, 0)
@@ -143,6 +146,7 @@ class JarvisNotificationListener : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        QuickReply.forget(applicationContext, sbn.key)
         if (isWhatsApp(sbn.packageName)) CallAssistService.waRemoved(sbn.key)
         // intentionally not mirrored: dismissing a notification on the phone must NOT remove it
         // from Jarvis. The phone (NotifStore) and the laptop each keep their own permanent archive.

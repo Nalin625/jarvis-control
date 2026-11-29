@@ -77,6 +77,7 @@ class IntelActivity : Activity() {
         "MEDIA" to listOf(
             Act("Analyse a picture or PDF", ui = true, exec = { pickFile { uri -> Bg.run { val r = MediaTools.analyze(this, uri); runOnUiThread { show(r, true) } } }; null }),
             Act("Read text in a picture (OCR)", ui = true, exec = { pickFile { uri -> Bg.run { MediaTools.ocr(this, uri) { r -> runOnUiThread { show(r, true) } } } }; null }),
+            Act("Sound meter", ui = true, exec = { startActivity(Intent(this, com.jarvis.control.SoundMeterActivity::class.java)); null }),
             Act("Find duplicate pictures in a folder", ui = true, exec = { pickFolder { tree -> Bg.run { val r = MediaTools.duplicates(this, tree) { p -> runOnUiThread { status.text = "Scanning... $p%" } }; runOnUiThread { show(r, true) } } }; null }),
             Act("Watch a file for changes", ui = true, exec = { pickFile { uri -> Bg.run { val m = MediaTools.integrityAdd(this, uri); runOnUiThread { show(msg("Watch file", m), false) } } }; null }),
             Act("Check watched files now", exec = { MediaTools.integrityCheck(this) })),

@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="voice_type_description">Lets the voice typing tile put your spoken words into the text box you are using. It reads that box only when you tap the tile, and Jarvis sends nothing anywhere. Speech recognition may use your phone's speech service.</string>
+    <string name="voice_type_description">Lets the voice typing tile put your spoken words into the text box you are using. It reads that box only when you tap the tile, and Jarvis sends nothing anywhere. Speech recognition may use your phone\'s speech service.</string>
 </resources>

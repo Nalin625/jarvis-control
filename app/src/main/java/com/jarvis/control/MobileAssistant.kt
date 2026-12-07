@@ -26,6 +26,7 @@ object MobileAssistant {
         t = t.replace(Regex("^(?:hey |ok |okay )?(?:jarvis[, ]*)?(?:please |can you |could you |kindly )*"), "").trim()
         t = t.replace(Regex("\\s+(?:please|for me|now)$"), "").trim()
         fun has(vararg p: String) = p.any { Regex("\\b$it\\b").containsMatchIn(t) }
+        if (Regex("^(?:wake|turn on|switch on|power on|start)(?: up)? (?:my |the |our )?(?:laptop|pc|computer)$").containsMatchIn(t)) return "wake_laptop" to ""
         Regex("^(?:play|search|find) (.+?) (?:on|in) youtube$").find(t)?.let { return "youtube_search" to it.groupValues[1] }
         Regex("^youtube (.+)$").find(t)?.let { return "youtube_search" to it.groupValues[1] }
         Regex("^(?:search(?: for)?|google|look up|web search) (.+)$").find(t)?.let { return "web_search" to it.groupValues[1] }
@@ -65,9 +66,27 @@ object MobileAssistant {
         }
     }
 
+    /** Wakes the laptop with a Wake-on-LAN packet from the phone (the laptop cannot answer while it sleeps). */
+    private fun wakeLaptop(ctx: Context): String {
+        val p = ctx.getSharedPreferences("jarvis_control", Context.MODE_PRIVATE)
+        val mac = p.getString("laptop_mac", "").orEmpty()
+        if (mac.isEmpty()) {
+            return "I don't know your laptop's network card yet. Connect to the laptop once while it is on and this phone is on its WiFi, then ask again."
+        }
+        val near = p.getString("laptop_ip", "").orEmpty()
+        var result: Pair<Boolean, String>? = null
+        val worker = Thread { result = WakeOnLan.send(mac, WakeOnLan.targets(near)) }
+        worker.start()
+        worker.join(8000)
+        val done = result ?: return "Sending the wake-up packet to your laptop. It takes about a minute to come back."
+        if (!done.first) return done.second
+        return done.second + " It takes about a minute to come back."
+    }
+
     /** Runs one phone action. Safe ones only. */
     fun run(ctx: Context, action: String, arg: String): String = try {
         when (action) {
+            "wake_laptop" -> wakeLaptop(ctx)
             "flashlight" -> PhoneTools.flashlight(ctx)
             "battery" -> PhoneTools.battery(ctx)
             "storage" -> PhoneTools.storage(ctx)

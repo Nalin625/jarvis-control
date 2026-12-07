@@ -10,14 +10,23 @@ object LaptopApi {
     private var cachedHost = ""
     private var cachedAt = 0L
 
-    private fun reach(ip: String, port: String, ms: Int): Boolean = try {
+    private fun reach(ctx: Context, ip: String, port: String, ms: Int): Boolean = try {
         val c = URL("http://$ip:$port/hello").openConnection() as HttpURLConnection
         c.connectTimeout = ms
         c.readTimeout = ms
         val ok = c.responseCode == 200
+        if (ok) rememberMac(ctx, try { c.inputStream.bufferedReader().use { it.readText() } } catch (e: Exception) { "" })
         c.disconnect()
         ok
     } catch (e: Exception) { false }
+
+    /** The laptop's cable network card address, from its /hello answer. Kept so the phone can wake the laptop (WakeOnLan.kt). */
+    private fun rememberMac(ctx: Context, body: String) {
+        try {
+            val mac = JSONObject(body).optString("mac")
+            if (mac.isNotEmpty()) ctx.getSharedPreferences("jarvis_control", Context.MODE_PRIVATE).edit().putString("laptop_mac", mac).apply()
+        } catch (e: Exception) { }
+    }
 
     /**
      * The address to talk to: the home-WiFi IP when it answers, otherwise the internet address
@@ -28,11 +37,15 @@ object LaptopApi {
         val p = ctx.getSharedPreferences("jarvis_control", Context.MODE_PRIVATE)
         val lan = p.getString("laptop_ip", "")?.trim().orEmpty()
         val rem = p.getString("laptop_ip_remote", "")?.trim().orEmpty()
-        if (rem.isEmpty() || rem == lan) return lan
+        val port = p.getString("laptop_port", "8899") ?: "8899"
+        if (rem.isEmpty() || rem == lan) {
+            // Until the phone knows the laptop's network card, one quick look at the laptop learns it.
+            if (lan.isNotEmpty() && p.getString("laptop_mac", "").isNullOrEmpty()) reach(ctx, lan, port, 1200)
+            return lan
+        }
         val now = System.currentTimeMillis()
         if ((cachedHost == lan || cachedHost == rem) && cachedHost.isNotEmpty() && now - cachedAt < 20000) return cachedHost
-        val port = p.getString("laptop_port", "8899") ?: "8899"
-        val pick = if (lan.isNotEmpty() && reach(lan, port, 1200)) lan else rem
+        val pick = if (lan.isNotEmpty() && reach(ctx, lan, port, 1200)) lan else rem
         cachedHost = pick
         cachedAt = now
         return pick

@@ -24,16 +24,23 @@ import java.util.concurrent.TimeUnit
  *
  * It can read the screen only while it is switched on in Settings > Accessibility, and it reads it only
  * when the laptop asks. Nothing is stored or sent from here except that one screenshot, which goes to the laptop.
+ *
+ * The same service also presses WhatsApp's "Video call" button when the laptop asks, after you approve it there.
  */
 class InstaShutterService : AccessibilityService() {
 
     companion object {
         const val INSTAGRAM = "com.instagram.android"
+        const val WHATSAPP = "com.whatsapp"
+        const val WHATSAPP_BUSINESS = "com.whatsapp.w4b"
 
         @Volatile var instance: InstaShutterService? = null
         @Volatile var foreground: String = ""
 
         private val SHUTTER_LABEL = Regex("take ?(a )?(photo|picture|pic)|capture|shutter", RegexOption.IGNORE_CASE)
+
+        // The whole label must read "Video call". A chat message such as "Missed video call" does not match.
+        private val VIDEO_CALL_LABEL = Regex("^\\s*(start )?video call\\s*$", RegexOption.IGNORE_CASE)
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -68,6 +75,13 @@ class InstaShutterService : AccessibilityService() {
         val root = rootInActiveWindow ?: return@onMain "error: Instagram's window is not readable"
         val node = findShutter(root) ?: return@onMain "no label"
         if (pressNode(node)) "tapped" else "error: the shutter was found but could not be pressed"
+    }
+
+    /** Presses WhatsApp's "Video call" button in the open chat. Returns "tapped", "no label", or "error: ...". */
+    fun tapWhatsAppVideoByLabel(): String = onMain {
+        val root = rootInActiveWindow ?: return@onMain "error: WhatsApp's window is not readable"
+        val node = findVideoCall(root) ?: return@onMain "no label"
+        if (pressNode(node)) "tapped" else "error: the video call button was found but could not be pressed"
     }
 
     /** Taps a point given as fractions of the screen (0 to 1), the same numbers the AI reads off the screenshot. */
@@ -149,6 +163,24 @@ class InstaShutterService : AccessibilityService() {
             ) {
                 return node
             }
+            for (i in 0 until node.childCount) {
+                node.getChild(i)?.let { queue.addLast(it) }
+            }
+        }
+        return null
+    }
+
+    /** Breadth-first search for WhatsApp's video call button: a node labelled "Video call" that is clickable, or inside a clickable one. */
+    private fun findVideoCall(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.addLast(root)
+        var seen = 0
+        while (queue.isNotEmpty() && seen < 1000) {
+            val node = queue.removeFirst()
+            seen++
+            val named = listOfNotNull(node.contentDescription, node.text)
+                .any { VIDEO_CALL_LABEL.containsMatchIn(it) }
+            if (named && (node.isClickable || node.parent?.isClickable == true)) return node
             for (i in 0 until node.childCount) {
                 node.getChild(i)?.let { queue.addLast(it) }
             }

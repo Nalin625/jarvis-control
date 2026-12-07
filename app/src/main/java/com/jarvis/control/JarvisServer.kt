@@ -84,6 +84,7 @@ class JarvisServer(private val context: Context, port: Int) : NanoHTTPD(port) {
                 "/insta/status" -> handleInstaStatus()
                 "/insta/shutter" -> handleInstaShutter()
                 "/insta/tap" -> handleInstaTap(session)
+                "/whatsapp/video" -> handleWhatsAppVideo()
                 "/clipboard" -> handleClipboard(session)
                 "/screen.jpg" -> handleScreenFrame(session)
                 "/screen/status" -> handleScreenStatus()
@@ -494,6 +495,22 @@ class JarvisServer(private val context: Context, port: Int) : NanoHTTPD(port) {
             json(JSONObject().put("ok", true))
         } else {
             json(JSONObject().put("error", result.removePrefix("error: ")))
+        }
+    }
+
+    /** Presses WhatsApp's "Video call" button in the open chat. Works only while WhatsApp is in front. */
+    private fun handleWhatsAppVideo(): Response {
+        val svc = InstaShutterService.instance
+            ?: return json(JSONObject().put("error", "Jarvis Shutter is off. Turn it on in Settings > Accessibility."))
+        val fg = InstaShutterService.foreground
+        if (fg != InstaShutterService.WHATSAPP && fg != InstaShutterService.WHATSAPP_BUSINESS) {
+            return json(JSONObject().put("error", "WhatsApp is not open on the phone yet."))
+        }
+        val found = svc.tapWhatsAppVideoByLabel()
+        return when (found) {
+            "tapped" -> json(JSONObject().put("ok", true))
+            "no label" -> json(JSONObject().put("error", "the video call button is not on screen yet"))
+            else -> json(JSONObject().put("error", found.removePrefix("error: ")))
         }
     }
 

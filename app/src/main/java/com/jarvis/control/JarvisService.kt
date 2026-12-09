@@ -3,10 +3,14 @@ package com.jarvis.control
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 
 class JarvisService : Service() {
 
@@ -25,9 +29,17 @@ class JarvisService : Service() {
         @Volatile var activeToken = ""
     }
 
+    /** "Roast me": a short roast each time the phone is unlocked (see Roast.kt). */
+    private val unlockRoast = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_USER_PRESENT) Roast.show(context)
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         createChannels()
+        ContextCompat.registerReceiver(this, unlockRoast, IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -67,6 +79,7 @@ class JarvisService : Service() {
     }
 
     override fun onDestroy() {
+        try { unregisterReceiver(unlockRoast) } catch (e: Exception) { }
         server?.stop()
         server = null
         running = false

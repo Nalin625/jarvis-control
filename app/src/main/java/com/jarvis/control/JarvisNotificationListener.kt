@@ -52,8 +52,9 @@ class JarvisNotificationListener : NotificationListenerService() {
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
         if (title.isBlank() && text.isBlank()) return
 
-        // quick reply: a message with an inline reply box also gets a Jarvis card with a Reply box
-        if (!sbn.isOngoing) try { QuickReply.remember(applicationContext, sbn) } catch (e: Exception) { }
+        // quick reply: a message with an inline reply box used to get a second "Jarvis Control" card, so every
+        // message popped up twice. The card is now off unless the quick_reply_cards setting is turned on.
+        if (!sbn.isOngoing && p.getBoolean("quick_reply_cards", false)) try { QuickReply.remember(applicationContext, sbn) } catch (e: Exception) { }
 
         val appName = try {
             packageManager.getApplicationLabel(

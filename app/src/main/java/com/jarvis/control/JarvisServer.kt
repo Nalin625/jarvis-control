@@ -65,6 +65,7 @@ class JarvisServer(private val context: Context, port: Int) : NanoHTTPD(port) {
                 "/call/answer" -> handleCallAnswer()
                 "/call/mode" -> handleCallMode(session)
                 "/call/test" -> handleCallTest()
+                "/call/reject" -> handleCallReject()
                 "/find" -> handleFind(session)
                 "/speak" -> handleSpeak(session)
                 "/media" -> handleMedia(session)
@@ -192,6 +193,12 @@ class JarvisServer(private val context: Context, port: Int) : NanoHTTPD(port) {
         val ok = CallAssistService.setMode(context.applicationContext, m)
         return if (ok) json(JSONObject().put("ok", true).put("message", "Call assistant: $m"))
         else json(JSONObject().put("error", "Open the Jarvis Control app and allow the phone permissions first, then try again."))
+    }
+
+    private fun handleCallReject(): Response {
+        val msg = CallReject.rejectRinging(context)
+        return if (msg == "Call rejected.") json(JSONObject().put("ok", true).put("message", msg))
+        else json(JSONObject().put("error", msg))
     }
 
     private fun handleCallTest(): Response =

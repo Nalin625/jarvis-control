@@ -271,6 +271,14 @@
 
 
         <receiver
+            android:name=".IncomingCallRelay"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.PHONE_STATE" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
             android:name=".TimetableWidget"
             android:exported="true"
             android:label="@string/timetable_widget_label">

@@ -10,6 +10,7 @@ const K_MIN = -5, K_MAX = 5;     // road lines at x = k * STEP (and z = k * STEP
 
 export const HOSPITAL = { x: 30, z: 30, half: 10, h: 16 };
 export const SPAWN = { x: 30, z: 46 };   // respawn point, just outside the hospital
+export const HORIZON = 0xcfe6f2;         // the sky's horizon colour, also the fog colour
 
 // Seeded random number generator, so the city is the same every time.
 export function rng(seed) {
@@ -27,41 +28,90 @@ export function rng(seed) {
 export const solids = [];
 export const trees = [];
 
-const WALL_COLOURS = [0xc9b99a, 0x8e9aa6, 0xb55a4a, 0xd9d2c3, 0x5d6b7a, 0xe0c27a, 0x7aa39b, 0xa7857a];
+const WALL_COLOURS = [0xf2ead8, 0xc9b99a, 0x9aa6b2, 0xb55a4a, 0xd9d2c3, 0xe3c383, 0x8fb3a8, 0xa7857a, 0x6f7f91];
 
+// A tiling texture, drawn once on a canvas. rx, ry = how many times it repeats over a surface.
+function tex(size, paint, rx = 1, ry = 1) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  paint(c.getContext('2d'), size);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(rx, ry);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+// the same texture with its own repeat (shares the picture, so it is cheap)
+function tiled(t, rx, ry) {
+  const c = t.clone();
+  c.repeat.set(rx, ry);
+  c.needsUpdate = true;
+  return c;
+}
+function speckle(ctx, size, r, base, amp, count) {
+  for (let i = 0; i < count; i++) {
+    const v = Math.round(base + (r() - 0.5) * amp);
+    ctx.fillStyle = `rgb(${v},${v},${v})`;
+    ctx.fillRect(r() * size, r() * size, 2, 2);
+  }
+}
+
+// Builds the city and adds it to the scene. Returns where the hospital and the respawn point are.
 export function buildWorld(scene) {
   const rand = rng(20260612);
+  const r2 = rng(99);
   const box = new THREE.BoxGeometry(1, 1, 1);
-  const addBox = (x0, x1, z0, z1, h, mat) => {
+  const addBox = (x0, x1, z0, z1, h, mat, shadow = true) => {
     const m = new THREE.Mesh(box, mat);
     m.scale.set(x1 - x0, h, z1 - z0);
     m.position.set((x0 + x1) / 2, h / 2, (z0 + z1) / 2);
+    m.castShadow = shadow; m.receiveShadow = true;
     scene.add(m);
     return m;
   };
 
-  const ground = new THREE.MeshLambertMaterial({ color: 0xb4b9bd });   // sidewalks
-  const asphalt = new THREE.MeshLambertMaterial({ color: 0x3b3f45 });
+  // textures: asphalt, sidewalk slabs, grass, and a building facade with windows
+  const asphalt = tex(128, (g, s) => { g.fillStyle = '#4a4e55'; g.fillRect(0, 0, s, s); speckle(g, s, r2, 80, 70, 1400); }, 1, 1);
+  const slabs = tex(128, (g, s) => {
+    g.fillStyle = '#bfc4c9'; g.fillRect(0, 0, s, s); speckle(g, s, r2, 185, 40, 500);
+    g.strokeStyle = '#9ba2a9'; g.lineWidth = 3;
+    for (let k = 0; k <= s; k += s / 2) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k, s); g.stroke(); g.beginPath(); g.moveTo(0, k); g.lineTo(s, k); g.stroke(); }
+  }, 1, 1);
+  const grassT = tex(128, (g, s) => { g.fillStyle = '#4f8f4a'; g.fillRect(0, 0, s, s); speckle(g, s, r2, 110, 90, 1600); }, 1, 1);
+  const facade = tex(128, (g, s) => {
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, s, s);
+    g.fillStyle = '#c9c9c9'; g.fillRect(0, s - 6, s, 6);                    // floor slab
+    const x = 26, y = 22, w = 76, h = 62;
+    const glass = g.createLinearGradient(0, y, 0, y + h);
+    glass.addColorStop(0, '#3e5a72'); glass.addColorStop(1, '#16222e');
+    g.fillStyle = '#e8e8e8'; g.fillRect(x - 4, y - 4, w + 8, h + 8);       // frame
+    g.fillStyle = glass; g.fillRect(x, y, w, h);
+    g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(x + 6, y + 4, 18, h - 8);   // reflection
+    g.fillStyle = '#d9d9d9'; g.fillRect(x - 6, y + h + 4, w + 12, 4);       // sill
+  }, 1, 1);
+  const grassMat = new THREE.MeshStandardMaterial({ map: tiled(grassT, 60, 60), roughness: 1 });
+  const ground = new THREE.MeshStandardMaterial({ map: tiled(slabs, 150, 150), roughness: 0.95 });
+  const road = new THREE.MeshStandardMaterial({ map: tiled(asphalt, 60, 60), roughness: 0.9 });
   const paint = new THREE.MeshBasicMaterial({ color: 0xf2d24a });
-  const grass = new THREE.MeshLambertMaterial({ color: 0x4f9a52 });
-  const bark = new THREE.MeshLambertMaterial({ color: 0x6b4a2b });
-  const leaf = new THREE.MeshLambertMaterial({ color: 0x2f7d3a });
-  const wallMats = WALL_COLOURS.map((c) => new THREE.MeshLambertMaterial({ color: c }));
-  const glass = new THREE.MeshLambertMaterial({ color: 0x2c4a5e });
-  const white = new THREE.MeshLambertMaterial({ color: 0xf4f4f4 });
-  const redMat = new THREE.MeshLambertMaterial({ color: 0xd32f2f });
+  const bark = new THREE.MeshStandardMaterial({ color: 0x6b4a2b, roughness: 1 });
+  const leaves = [0x2f7d3a, 0x3d8a3f, 0x2a6e34].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9, flatShading: true }));
+  const white = new THREE.MeshStandardMaterial({ color: 0xf4f4f4, roughness: 0.7 });
+  const redMat = new THREE.MeshStandardMaterial({ color: 0xd32f2f, roughness: 0.6 });
+  const glassDark = new THREE.MeshStandardMaterial({ color: 0x2c4a5e, roughness: 0.2, metalness: 0.3 });
 
   // sidewalk floor and the roads
   const span = EDGE * 2 + 20;
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(span, span), ground);
   floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
   scene.add(floor);
   for (let k = K_MIN; k <= K_MAX; k++) {
     const c = k * STEP;
-    const across = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_HALF * 2, span), asphalt);
-    across.rotation.x = -Math.PI / 2; across.position.set(c, 0.02, 0); scene.add(across);
-    const along = new THREE.Mesh(new THREE.PlaneGeometry(span, ROAD_HALF * 2), asphalt);
-    along.rotation.x = -Math.PI / 2; along.position.set(0, 0.02, c); scene.add(along);
+    const across = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_HALF * 2, span), road);
+    across.rotation.x = -Math.PI / 2; across.position.set(c, 0.02, 0); across.receiveShadow = true; scene.add(across);
+    const along = new THREE.Mesh(new THREE.PlaneGeometry(span, ROAD_HALF * 2), road);
+    along.rotation.x = -Math.PI / 2; along.position.set(0, 0.02, c); along.receiveShadow = true; scene.add(along);
     // yellow centre lines
     const lineX = new THREE.Mesh(new THREE.PlaneGeometry(0.3, span), paint);
     lineX.rotation.x = -Math.PI / 2; lineX.position.set(c, 0.03, 0); scene.add(lineX);
@@ -74,23 +124,28 @@ export function buildWorld(scene) {
     for (let j = K_MIN; j < K_MAX; j++) {
       const x0 = i * STEP + INSET, x1 = (i + 1) * STEP - INSET;
       const z0 = j * STEP + INSET, z1 = (j + 1) * STEP - INSET;
-      const isHospital = i === 0 && j === 0;
-      if (isHospital) {
+      if (i === 0 && j === 0) {
+        // the hospital: white walls, a red cross, and a flat roof with a sign
         const hx0 = HOSPITAL.x - HOSPITAL.half, hz0 = HOSPITAL.z - HOSPITAL.half;
-        addBox(hx0, hx0 + HOSPITAL.half * 2, hz0, hz0 + HOSPITAL.half * 2, HOSPITAL.h, white);
-        addBox(hx0 + 8, hx0 + 12, hz0 - 0.2, hz0 + 0.1, 3, redMat);  // red cross on the front
-        solids.push({ x0: hx0, x1: hx0 + HOSPITAL.half * 2, z0: hz0, z1: hz0 + HOSPITAL.half * 2, h: HOSPITAL.h });
+        const hs = HOSPITAL.half * 2;
+        addBox(hx0, hx0 + hs, hz0, hz0 + hs, HOSPITAL.h, white);
+        addBox(hx0 + 8, hx0 + 12, hz0 - 0.25, hz0 + 0.05, 3, redMat, false);   // red cross on the front
+        addBox(hx0 + 9.2, hx0 + 10.8, hz0 - 0.3, hz0 + 0.1, 6, redMat, false);
+        solids.push({ x0: hx0, x1: hx0 + hs, z0: hz0, z1: hz0 + hs, h: HOSPITAL.h });
         continue;
       }
       if (rand() < 0.17) {
         // park: grass and trees
-        const pg = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), grass);
-        pg.rotation.x = -Math.PI / 2; pg.position.set((x0 + x1) / 2, 0.04, (z0 + z1) / 2); scene.add(pg);
+        const pg = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), grassMat);
+        pg.rotation.x = -Math.PI / 2; pg.position.set((x0 + x1) / 2, 0.04, (z0 + z1) / 2);
+        pg.receiveShadow = true; scene.add(pg);
         for (let t = 0; t < 7; t++) {
           const tx = x0 + 3 + rand() * (x1 - x0 - 6), tz = z0 + 3 + rand() * (z1 - z0 - 6);
-          addBox(tx - 0.2, tx + 0.2, tz - 0.2, tz + 0.2, 2.6, bark);
-          const crown = new THREE.Mesh(new THREE.SphereGeometry(2.1, 8, 6), leaf);
-          crown.position.set(tx, 4.2, tz); scene.add(crown);
+          const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 2.6, 7), bark);
+          trunk.position.set(tx, 1.3, tz); trunk.castShadow = true; scene.add(trunk);
+          const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(2.1, 1), leaves[Math.floor(rand() * leaves.length)]);
+          crown.position.set(tx, 4.1, tz); crown.castShadow = true; crown.receiveShadow = true;
+          crown.scale.y = 0.9; scene.add(crown);
           trees.push({ x: tx, z: tz, r: 0.5 });
         }
         continue;
@@ -101,15 +156,37 @@ export function buildWorld(scene) {
         : [[x0, x1, z0, z0 + (z1 - z0) / 2 - 2], [x0, x1, z0 + (z1 - z0) / 2 + 2, z1]]);
       for (const [bx0, bx1, bz0, bz1] of parts) {
         const h = 8 + Math.floor(rand() * 9) * 4;          // 8 .. 40 m
-        const mat = wallMats[Math.floor(rand() * wallMats.length)];
-        addBox(bx0, bx1, bz0, bz1, h, mat);
-        // a dark band of windows near the top, so the walls read as buildings
-        addBox(bx0 - 0.05, bx1 + 0.05, bz0 - 0.05, bz1 + 0.05, 1.2, glass).position.y = h - 0.6;
+        const colour = WALL_COLOURS[Math.floor(rand() * WALL_COLOURS.length)];
+        // the window pattern repeats once per 3.5 m across and per 3.2 m of height
+        const wallMat = new THREE.MeshStandardMaterial({
+          map: tiled(facade, Math.max(1, (bx1 - bx0) / 3.5), Math.max(1, h / 3.2)),
+          color: colour, roughness: 0.85,
+        });
+        addBox(bx0, bx1, bz0, bz1, h, wallMat);
+        // a darker band along the top: a cornice
+        addBox(bx0 - 0.3, bx1 + 0.3, bz0 - 0.3, bz1 + 0.3, 1.0, glassDark).position.y = h - 0.5;
         solids.push({ x0: bx0, x1: bx1, z0: bz0, z1: bz1, h });
       }
     }
   }
   return { hospital: HOSPITAL, spawn: SPAWN };
+}
+
+// The sky: a dome that goes from the horizon colour up to blue. Keep it centred on the camera.
+export function buildSky(scene) {
+  const geo = new THREE.SphereGeometry(900, 24, 16);
+  const top = new THREE.Color(0x3f8fd6), horizon = new THREE.Color(HORIZON);
+  const pos = geo.attributes.position, cols = [];
+  for (let i = 0; i < pos.count; i++) {
+    const t = Math.max(0, Math.min(1, pos.getY(i) / 900 * 2.2));
+    const c = horizon.clone().lerp(top, t);
+    cols.push(c.r, c.g, c.b);
+  }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+  const sky = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
+  sky.renderOrder = -1;
+  scene.add(sky);
+  return sky;
 }
 
 // Pushes a circle (p.x, p.z, radius r) out of every solid it overlaps, when the solid is taller than feetY.

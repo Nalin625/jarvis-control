@@ -7,24 +7,40 @@ const MAX_SPEED = 26, MAX_REVERSE = 8;
 const BODY = 1.8;            // collision radius of a car, in metres
 const COLOURS = [0xc0392b, 0x2471a3, 0xf1c40f, 0x1e8449, 0x7d3c98, 0xdfe6e9, 0x2c3e50, 0xe67e22];
 
-const mat = (c) => new THREE.MeshLambertMaterial({ color: c });
-const glass = mat(0x1d2f3a), tyre = mat(0x151515), light = new THREE.MeshBasicMaterial({ color: 0xfff3b0 });
+const mat = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.35, metalness: 0.25 });
+const glass = new THREE.MeshStandardMaterial({ color: 0x1d2f3a, roughness: 0.08, metalness: 0.6 });
+const tyre = new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.9 });
+const rim = new THREE.MeshStandardMaterial({ color: 0xb8bec6, roughness: 0.3, metalness: 0.8 });
+const lamp = new THREE.MeshStandardMaterial({ color: 0xfff3b0, emissive: 0xfff0a0, emissiveIntensity: 1.6 });
+const tail = new THREE.MeshStandardMaterial({ color: 0x7a0c0c, emissive: 0xff2020, emissiveIntensity: 1.1 });
 
 export function makeCarMesh(colour, police) {
   const g = new THREE.Group();
-  const add = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); g.add(o); return o; };
-  add(new THREE.BoxGeometry(1.9, 0.7, 4.2), mat(colour), 0, 0.6, 0);
-  add(new THREE.BoxGeometry(1.6, 0.6, 2.2), glass, 0, 1.25, -0.2);
+  const add = (geo, m, x, y, z) => {
+    const o = new THREE.Mesh(geo, m);
+    o.position.set(x, y, z);
+    o.castShadow = true; o.receiveShadow = true;
+    g.add(o);
+    return o;
+  };
+  add(new THREE.BoxGeometry(1.9, 0.6, 4.2), mat(colour), 0, 0.55, 0);       // body
+  add(new THREE.BoxGeometry(1.75, 0.2, 1.5), mat(colour), 0, 0.92, 1.2);    // bonnet
+  add(new THREE.BoxGeometry(1.6, 0.6, 2.0), glass, 0, 1.2, -0.2);           // cabin glass
+  add(new THREE.BoxGeometry(1.7, 0.08, 1.9), mat(colour), 0, 1.53, -0.2);   // roof
   for (const x of [-0.95, 0.95]) for (const z of [-1.3, 1.3]) {
-    const w = add(new THREE.CylinderGeometry(0.4, 0.4, 0.3, 10), tyre, x, 0.4, z);
+    const w = add(new THREE.CylinderGeometry(0.4, 0.4, 0.3, 14), tyre, x, 0.4, z);
     w.rotation.z = Math.PI / 2;
+    const r = add(new THREE.CylinderGeometry(0.22, 0.22, 0.32, 10), rim, x, 0.4, z);
+    r.rotation.z = Math.PI / 2;
   }
-  add(new THREE.BoxGeometry(0.3, 0.15, 0.1), light, -0.6, 0.7, 2.1);
-  add(new THREE.BoxGeometry(0.3, 0.15, 0.1), light, 0.6, 0.7, 2.1);
+  add(new THREE.BoxGeometry(0.4, 0.16, 0.08), lamp, -0.6, 0.72, 2.12);      // headlights
+  add(new THREE.BoxGeometry(0.4, 0.16, 0.08), lamp, 0.6, 0.72, 2.12);
+  add(new THREE.BoxGeometry(0.4, 0.14, 0.08), tail, -0.6, 0.74, -2.12);     // tail lights
+  add(new THREE.BoxGeometry(0.4, 0.14, 0.08), tail, 0.6, 0.74, -2.12);
   if (police) {
-    add(new THREE.BoxGeometry(1.2, 0.2, 0.5), mat(0xffffff), 0, 1.6, -0.2);
-    const red = add(new THREE.BoxGeometry(0.5, 0.2, 0.3), new THREE.MeshBasicMaterial({ color: 0xff2b2b }), -0.4, 1.75, -0.2);
-    const blue = add(new THREE.BoxGeometry(0.5, 0.2, 0.3), new THREE.MeshBasicMaterial({ color: 0x2b6bff }), 0.4, 1.75, -0.2);
+    add(new THREE.BoxGeometry(1.2, 0.2, 0.5), mat(0xffffff), 0, 1.66, -0.2);
+    const red = add(new THREE.BoxGeometry(0.5, 0.2, 0.3), new THREE.MeshBasicMaterial({ color: 0xff2b2b }), -0.4, 1.8, -0.2);
+    const blue = add(new THREE.BoxGeometry(0.5, 0.2, 0.3), new THREE.MeshBasicMaterial({ color: 0x2b6bff }), 0.4, 1.8, -0.2);
     g.userData.lights = [red, blue];
   }
   return g;

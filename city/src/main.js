@@ -1,6 +1,6 @@
 // DOWNTOWN: an open city on foot and in cars. Walk, run, jump, shoot, steal cars, drive, and get chased by police.
 import * as THREE from 'three';
-import { buildWorld, pushOut, rng, SPAWN, STEP, EDGE, solids, trees, HOSPITAL } from './world.js';
+import { buildWorld, buildSky, pushOut, rng, SPAWN, STEP, EDGE, solids, trees, HOSPITAL, HORIZON } from './world.js';
 import { createPeople, makeHuman, faceMaterial } from './people.js';
 import { makeCar, sync, drive, bumpCars, driveTraffic, policeThink, spawnPolice } from './vehicles.js';
 import { input, take, takeLook, bindButtons, bindStick, bindLook } from './input.js';
@@ -25,14 +25,21 @@ const COLOURS = [0xc0392b, 0x2471a3, 0xf1c40f, 0x1e8449, 0x7d3c98, 0xdfe6e9, 0x2
 // ---- three.js setup -------------------------------------------------------------------------------
 const renderer = new THREE.WebGLRenderer({ canvas: $('gl'), antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x9fd3ea);
-scene.fog = new THREE.Fog(0x9fd3ea, 150, 360);
-const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 700);
-scene.add(new THREE.HemisphereLight(0xbfeaff, 0x556070, 1.3));
-const sun = new THREE.DirectionalLight(0xfff1dc, 1.6);
-sun.position.set(80, 140, 60);
-scene.add(sun);
+scene.fog = new THREE.Fog(HORIZON, 170, 420);
+const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
+scene.add(new THREE.HemisphereLight(0xdbefff, 0x5b5f55, 1.25));
+const sun = new THREE.DirectionalLight(0xfff0d8, 2.4);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 320 });
+sun.shadow.bias = -0.0008;
+sun.shadow.normalBias = 0.04;
+scene.add(sun, sun.target);
 function resize() {
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -43,10 +50,11 @@ resize();
 
 // ---- the city, its people and its cars ----------------------------------------------------------
 buildWorld(scene);
+const sky = buildSky(scene);
 const people = createPeople(scene, FACES, NAMES);
 // your own body: your photo on the head, hidden while you drive
 const PLAYER_SKIN = 0xe0ac69;
-const playerBody = makeHuman(0x2d6cdf, 0x2c3e50, PLAYER_SKIN, faceMaterial(FACES[0] || null, PLAYER_SKIN));
+const playerBody = makeHuman(0x2d6cdf, 0x2c3e50, PLAYER_SKIN, faceMaterial(FACES[0] || null, PLAYER_SKIN), { hair: 0x1b1b1b, long: false });
 scene.add(playerBody);
 const cars = [];
 const rand = rng(4242);
@@ -308,6 +316,10 @@ function placeCamera() {
   const [fx, fz] = fwdOf(cam.yaw);
   camera.position.set(tx - fx * dist * cp, ty + dist * sp + 0.8, tz - fz * dist * cp);
   camera.lookAt(tx, ty + 0.4, tz);
+  // the sun and the sky follow you, so shadows stay around you
+  sun.position.set(P.x + 60, 130, P.z + 40);
+  sun.target.position.set(P.x, 0, P.z);
+  sky.position.copy(camera.position);
   P.camYaw = cam.yaw;
 }
 

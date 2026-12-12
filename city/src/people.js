@@ -12,32 +12,54 @@ const SHIRTS = [0xc0392b, 0x2980b9, 0x27ae60, 0xf1c40f, 0x8e44ad, 0xecf0f1, 0x34
 const PANTS = [0x2c3e50, 0x7f8c8d, 0x1e272e, 0x5d4037, 0x3949ab];
 const SKINS = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac];
 
+// The four friends, dressed like the photos: [1] B2, [2] PARI (red dress), [3] SITARA, [4] RUDRANSH (grey jacket, jeans).
+const FRIEND_LOOK = {
+  1: { shirt: 0x2d6cdf, pants: 0x2c3e50, skin: 0xd8a47f, hair: 0x1b1b1b, long: false },
+  2: { shirt: 0x8e1b2c, pants: 0x7a1424, skin: 0xd9a07a, hair: 0x141010, long: true, dress: true },
+  3: { shirt: 0xe9b44c, pants: 0x3b3b3b, skin: 0xc98f6b, hair: 0x2a1a10, long: true },
+  4: { shirt: 0xcfc9bb, pants: 0x2f5f9e, skin: 0xc98f6b, hair: 0x141414, long: false },
+};
+const HAIRS = [0x1b1b1b, 0x3b2a1c, 0x7a5a36, 0x2a2a2a, 0xb8860b];
+
 // Builds a human standing with its face towards local +z. Returns the group with limb references.
-export function makeHuman(shirt, pants, skin, faceMat) {
+// look (optional): { shirt, pants, skin, hair, long, dress } for the clothes and hair.
+export function makeHuman(shirt, pants, skin, faceMat, look = null) {
   const g = new THREE.Group();
-  const mat = (c) => new THREE.MeshLambertMaterial({ color: c });
+  const mat = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8 });
   const box = (w, h, d, m, x, y, z) => {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
     mesh.position.set(x, y, z);
+    mesh.castShadow = true;
     g.add(mesh);
     return mesh;
   };
+  const shoe = mat(0x1d1d1d);
   const legL = box(0.18, 0.8, 0.2, mat(pants), -0.14, 0.4, 0);
   const legR = box(0.18, 0.8, 0.2, mat(pants), 0.14, 0.4, 0);
+  box(0.2, 0.12, 0.3, shoe, -0.14, 0.06, 0.04);
+  box(0.2, 0.12, 0.3, shoe, 0.14, 0.06, 0.04);
   box(0.5, 0.7, 0.28, mat(shirt), 0, 1.15, 0);
+  if (look && look.dress) box(0.56, 0.95, 0.34, mat(shirt), 0, 0.6, 0);   // a long dress covers the legs
   const armL = box(0.14, 0.6, 0.14, mat(shirt), -0.34, 1.1, 0);
   const armR = box(0.14, 0.6, 0.14, mat(shirt), 0.34, 1.1, 0);
   const headM = [mat(skin), mat(skin), mat(skin), mat(skin), faceMat, mat(skin)];   // +z side is the face
   const head = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.36, 0.36), headM);
   head.position.set(0, 1.6, 0);
+  head.castShadow = true;
   g.add(head);
+  if (look && look.hair !== undefined) {
+    const hair = mat(look.hair);
+    box(0.38, 0.1, 0.38, hair, 0, 1.8, -0.01);                     // hair on top
+    box(0.38, 0.14, 0.08, hair, 0, 1.7, -0.19);                    // back of the head
+    if (look.long) box(0.4, 0.5, 0.1, hair, 0, 1.4, -0.19);      // long hair down the back
+  }
   g.userData = { legL, legR, armL, armR, head };
   return g;
 }
 
 // A face for the front of the head: the photo if one was given, otherwise a plain drawn face.
 export function faceMaterial(photo, skin) {
-  const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 });
   if (photo) {
     new THREE.TextureLoader().load(photo, (tex) => {
       tex.colorSpace = THREE.SRGBColorSpace;
@@ -52,7 +74,9 @@ export function faceMaterial(photo, skin) {
   x.fillStyle = '#1b1b1b';
   x.fillRect(18, 24, 8, 8); x.fillRect(38, 24, 8, 8);
   x.fillStyle = '#7a2e2e'; x.fillRect(22, 42, 20, 4);
-  mat.map = new THREE.CanvasTexture(c);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  mat.map = t;
   return mat;
 }
 
@@ -103,7 +127,10 @@ export function createPeople(scene, faces, names) {
   function addPerson(i, friend) {
     const skin = pick(SKINS);
     const photo = friend ? faces[i] : null;
-    const root = makeHuman(friend ? 0x2d6cdf : pick(SHIRTS), pick(PANTS), skin, faceMaterial(photo, skin));
+    const look = friend ? FRIEND_LOOK[i] : { hair: pick(HAIRS), long: rand() < 0.3 };
+    const useSkin = friend ? look.skin : skin;
+    const root = makeHuman(friend ? look.shirt : pick(SHIRTS), friend ? look.pants : pick(PANTS), useSkin,
+      faceMaterial(photo, useSkin), look);
     scene.add(root);
     const p = { root, friend, idx: i, name: friend ? names[i] : null, speed: friend ? WALK + 0.2 : WALK + rand() * 0.4, phase: rand() * 6 };
     place(p, spot(0, 0, 0));

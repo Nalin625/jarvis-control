@@ -1,0 +1,14 @@
+{
+  "name": "strike-zone",
+  "private": true,
+  "description": "STRIKE ZONE, the Jarvis phone shooter (three.js, bundled for the Android WebView)",
+  "scripts": {
+    "build": "sh build.sh"
+  },
+  "dependencies": {
+    "three": "0.160.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.19.12"
+  }
+}

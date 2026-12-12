@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Strike Zone</title>
+<style>
+  :root { --cyan: #2dd4ff; --red: #ff5a4e; --green: #52e07a; --dim: #8fa6b3; --bg: #05080b; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); font-family: monospace; color: #e6f7ff; touch-action: none; }
+  #gl { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+  #look { position: fixed; inset: 0; z-index: 1; }
+  #hud { position: fixed; inset: 0; z-index: 3; pointer-events: none; }
+  #hud.hidden { display: none; }
+  .hidden { display: none !important; }
+
+  #top { position: absolute; top: 10px; left: 0; right: 0; text-align: center; font-weight: bold; text-shadow: 0 0 6px #000; }
+  #clock { font-size: 26px; color: #fff; }
+  #zone { position: absolute; top: 12px; left: 14px; color: var(--cyan); font-size: 13px; }
+  #kills { position: absolute; top: 12px; right: 14px; color: var(--green); font-size: 13px; }
+  #feed { position: absolute; top: 54px; right: 12px; text-align: right; }
+  .fe { background: rgba(5,8,11,0.6); padding: 3px 8px; margin: 3px 0; font-size: 12px; border-left: 2px solid var(--cyan); animation: fade 4s forwards; }
+  @keyframes fade { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+  #banner { position: absolute; top: 34%; left: 0; right: 0; text-align: center; font-size: 20px; font-weight: bold; color: #fff; opacity: 0; transition: opacity .3s; text-shadow: 0 0 10px var(--cyan); }
+  #warn { position: absolute; top: 22%; left: 0; right: 0; text-align: center; color: var(--red); font-weight: bold; opacity: 0; transition: opacity .2s; text-shadow: 0 0 8px #000; }
+  #crosshair { position: absolute; top: 50%; left: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 1.5px solid rgba(255,255,255,0.8); border-radius: 50%; }
+  #crosshair::after { content: ""; position: absolute; left: 50%; top: 50%; width: 3px; height: 3px; margin: -1.5px; background: #fff; border-radius: 50%; }
+
+  #bl { position: absolute; left: 14px; bottom: 22px; width: 150px; }
+  #hpbar { height: 10px; background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.25); }
+  #hpfill { display: block; height: 100%; width: 100%; background: var(--green); transition: width .15s; }
+  #ammo { margin-top: 6px; font-size: 14px; font-weight: bold; text-shadow: 0 0 6px #000; }
+
+  #stick { position: absolute; left: 22px; bottom: 150px; width: 130px; height: 130px; border-radius: 50%; border: 2px solid rgba(45,212,255,0.5); background: rgba(45,212,255,0.08); pointer-events: auto; }
+  #knob { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; border-radius: 50%; background: rgba(45,212,255,0.55); box-shadow: 0 0 12px var(--cyan); transform: translate(-50%, -50%); }
+
+  .btn { position: absolute; pointer-events: auto; border-radius: 50%; border: 2px solid var(--cyan); background: rgba(45,212,255,0.12); color: #fff; font-family: monospace; font-weight: bold; font-size: 14px; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 12px rgba(45,212,255,0.35); }
+  .btn:active { background: rgba(45,212,255,0.4); }
+  #btn-fire { right: 22px; bottom: 120px; width: 96px; height: 96px; border-color: var(--red); background: rgba(255,90,78,0.2); box-shadow: 0 0 14px rgba(255,90,78,0.5); font-size: 17px; }
+  #btn-jump { right: 136px; bottom: 60px; width: 66px; height: 66px; }
+  #btn-reload { right: 22px; bottom: 236px; width: 58px; height: 58px; font-size: 12px; }
+
+  .overlay { position: fixed; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 24px; background: radial-gradient(ellipse at center, rgba(5,8,11,0.35), rgba(5,8,11,0.9)); }
+  .overlay h1 { margin: 0 0 6px; font-size: 34px; letter-spacing: 4px; color: var(--cyan); text-shadow: 0 0 14px var(--cyan); }
+  .overlay h2 { margin: 0 0 10px; font-size: 26px; color: #fff; text-shadow: 0 0 12px var(--cyan); }
+  .overlay p { color: var(--dim); font-size: 14px; line-height: 1.5; max-width: 320px; margin: 6px 0; }
+  .go { margin-top: 18px; padding: 14px 42px; border: 2px solid var(--cyan); background: rgba(45,212,255,0.15); color: #fff; font-family: monospace; font-size: 18px; font-weight: bold; letter-spacing: 2px; border-radius: 10px; box-shadow: 0 0 16px rgba(45,212,255,0.4); }
+  .go:active { background: rgba(45,212,255,0.4); }
+  #end-stats { color: #fff; font-size: 16px; margin-top: 4px; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="look"></div>
+<div id="hud" class="hidden">
+  <div id="crosshair"></div>
+  <div id="top">
+    <div id="clock">0:00</div>
+  </div>
+  <div id="zone">ZONE 1</div>
+  <div id="kills">KILLS 0/10</div>
+  <div id="feed"></div>
+  <div id="warn">OUTSIDE THE ZONE</div>
+  <div id="banner"></div>
+  <div id="stick"><div id="knob"></div></div>
+  <div id="bl">
+    <div id="hpbar"><span id="hpfill"></span></div>
+    <div id="ammo">24 / 24</div>
+  </div>
+  <div id="btn-fire" class="btn">FIRE</div>
+  <div id="btn-jump" class="btn">JUMP</div>
+  <div id="btn-reload" class="btn">RELOAD</div>
+</div>
+
+<div id="menu" class="overlay">
+  <h1>STRIKE ZONE</h1>
+  <p>Five fighters. One zone. Last one standing wins.</p>
+  <p>Left thumb: move &nbsp;|&nbsp; Drag the right side: aim &nbsp;|&nbsp; FIRE to shoot</p>
+  <p>The red ring shrinks. Stay inside it.</p>
+  <button id="btn-play" class="go">PLAY</button>
+</div>
+
+<div id="end" class="overlay hidden">
+  <h2 id="end-title">MATCH OVER</h2>
+  <div id="end-stats"></div>
+  <button id="btn-again" class="go">PLAY AGAIN</button>
+</div>
+
+<script src="faces.js"></script>
+<script src="shooter.js"></script>
+</body>
+</html>

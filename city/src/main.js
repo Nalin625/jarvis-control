@@ -5,6 +5,7 @@ import { createPeople, makeHuman, faceMaterial } from './people.js';
 import { makeCar, sync, drive, bumpCars, driveTraffic, policeThink, spawnPolice } from './vehicles.js';
 import { input, take, takeLook, bindButtons, bindStick, bindLook } from './input.js';
 import { makeMinimap } from './hud.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { createPhone } from './phone.js';
 
 const $ = (id) => document.getElementById(id);
@@ -31,12 +32,14 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(HORIZON, 170, 420);
+// reflections for the glass, metal and paint: a studio room map, used only for light
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
-scene.add(new THREE.HemisphereLight(0xdbefff, 0x5b5f55, 1.25));
-const sun = new THREE.DirectionalLight(0xfff0d8, 2.4);
+scene.add(new THREE.HemisphereLight(0xdbefff, 0x5b5f55, 0.8));
+const sun = new THREE.DirectionalLight(0xfff0d8, 2.2);
 sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
-Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 70, bottom: -70, near: 1, far: 320 });
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 320 });
 sun.shadow.bias = -0.0008;
 sun.shadow.normalBias = 0.04;
 scene.add(sun, sun.target);
@@ -317,7 +320,7 @@ function placeCamera() {
   camera.position.set(tx - fx * dist * cp, ty + dist * sp + 0.8, tz - fz * dist * cp);
   camera.lookAt(tx, ty + 0.4, tz);
   // the sun and the sky follow you, so shadows stay around you
-  sun.position.set(P.x + 60, 130, P.z + 40);
+  sun.position.set(P.x + 50, 90, P.z + 60);
   sun.target.position.set(P.x, 0, P.z);
   sky.position.copy(camera.position);
   P.camYaw = cam.yaw;

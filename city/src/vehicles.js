@@ -33,6 +33,11 @@ export function makeCarMesh(colour, police) {
     const r = add(new THREE.CylinderGeometry(0.22, 0.22, 0.32, 10), rim, x, 0.4, z);
     r.rotation.z = Math.PI / 2;
   }
+  const bumper = mat(0x202020);
+  add(new THREE.BoxGeometry(1.8, 0.18, 0.2), bumper, 0, 0.35, 2.15);       // bumpers
+  add(new THREE.BoxGeometry(1.8, 0.18, 0.2), bumper, 0, 0.35, -2.15);
+  add(new THREE.BoxGeometry(0.12, 0.14, 0.3), bumper, -1.0, 1.0, 0.6);     // side mirrors
+  add(new THREE.BoxGeometry(0.12, 0.14, 0.3), bumper, 1.0, 1.0, 0.6);
   add(new THREE.BoxGeometry(0.4, 0.16, 0.08), lamp, -0.6, 0.72, 2.12);      // headlights
   add(new THREE.BoxGeometry(0.4, 0.16, 0.08), lamp, 0.6, 0.72, 2.12);
   add(new THREE.BoxGeometry(0.4, 0.14, 0.08), tail, -0.6, 0.74, -2.12);     // tail lights

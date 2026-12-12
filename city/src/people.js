@@ -12,11 +12,11 @@ const SHIRTS = [0xc0392b, 0x2980b9, 0x27ae60, 0xf1c40f, 0x8e44ad, 0xecf0f1, 0x34
 const PANTS = [0x2c3e50, 0x7f8c8d, 0x1e272e, 0x5d4037, 0x3949ab];
 const SKINS = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac];
 
-// The four friends, dressed like the photos: [1] B2, [2] PARI (red dress), [3] SITARA, [4] RUDRANSH (grey jacket, jeans).
+// The four friends, dressed like the photos: [1] B2 (grey tee, jeans), [2] PARI (red dress), [3] SITARA (brown dress), [4] RUDRANSH (grey jacket, jeans).
 const FRIEND_LOOK = {
-  1: { shirt: 0x2d6cdf, pants: 0x2c3e50, skin: 0xd8a47f, hair: 0x1b1b1b, long: false },
+  1: { shirt: 0x8c9ca6, pants: 0x2b3442, skin: 0x6b4330, hair: 0x140e0c, long: false },
   2: { shirt: 0x8e1b2c, pants: 0x7a1424, skin: 0xd9a07a, hair: 0x141010, long: true, dress: true },
-  3: { shirt: 0xe9b44c, pants: 0x3b3b3b, skin: 0xc98f6b, hair: 0x2a1a10, long: true },
+  3: { shirt: 0x5a2c22, pants: 0x5a2c22, skin: 0x9c6a4f, hair: 0x0d0a0a, long: true, dress: true },
   4: { shirt: 0xcfc9bb, pants: 0x2f5f9e, skin: 0xc98f6b, hair: 0x141414, long: false },
 };
 const HAIRS = [0x1b1b1b, 0x3b2a1c, 0x7a5a36, 0x2a2a2a, 0xb8860b];

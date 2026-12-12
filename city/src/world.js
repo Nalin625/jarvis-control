@@ -119,6 +119,44 @@ export function buildWorld(scene) {
     lineZ.rotation.x = -Math.PI / 2; lineZ.position.set(0, 0.03, c); scene.add(lineZ);
   }
 
+  // kerbs: a raised edge on both sides of every road, broken at the crossings (one draw call for all)
+  const kerbMat = new THREE.MeshStandardMaterial({ color: 0xd3d7db, roughness: 0.8 });
+  const kerbList = [];
+  for (let k = K_MIN; k <= K_MAX; k++) for (const sd of [-ROAD_HALF, ROAD_HALF]) {
+    for (let j = K_MIN; j < K_MAX; j++) {
+      const a = j * STEP + ROAD_HALF, b = (j + 1) * STEP - ROAD_HALF;
+      kerbList.push([k * STEP + sd, (a + b) / 2, 0.3, b - a]);   // along z, beside the road
+      kerbList.push([(a + b) / 2, k * STEP + sd, b - a, 0.3]);   // along x, beside the road
+    }
+  }
+  const kerbMesh = new THREE.InstancedMesh(box, kerbMat, kerbList.length);
+  const m4 = new THREE.Matrix4();
+  kerbList.forEach(([x, z, sx, sz], n) => {
+    m4.compose(new THREE.Vector3(x, 0.08, z), new THREE.Quaternion(), new THREE.Vector3(sx, 0.16, sz));
+    kerbMesh.setMatrixAt(n, m4);
+  });
+  kerbMesh.castShadow = true; kerbMesh.receiveShadow = true;
+  scene.add(kerbMesh);
+
+  // street lamps on the sidewalk corners of every intersection (they block walkers and cars like trees do)
+  const lampPts = [];
+  for (let i = K_MIN; i <= K_MAX; i++) for (let j = K_MIN; j <= K_MAX; j++) for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const x = i * STEP + sx * 9.5, z = j * STEP + sz * 9.5;
+    if (Math.abs(x) > EDGE - 4 || Math.abs(z) > EDGE - 4) continue;
+    lampPts.push([x, z]);
+    trees.push({ x, z, r: 0.25 });
+  }
+  const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.1, 0.14, 6, 8),
+    new THREE.MeshStandardMaterial({ color: 0x3a3f46, roughness: 0.5, metalness: 0.6 }), lampPts.length);
+  const heads = new THREE.InstancedMesh(new THREE.BoxGeometry(0.8, 0.18, 0.35),
+    new THREE.MeshStandardMaterial({ color: 0xfff4d6, emissive: 0xffe9b0, emissiveIntensity: 0.4 }), lampPts.length);
+  lampPts.forEach(([x, z], n) => {
+    m4.makeTranslation(x, 3, z); poles.setMatrixAt(n, m4);
+    m4.makeTranslation(x, 5.9, z); heads.setMatrixAt(n, m4);
+  });
+  poles.castShadow = true; heads.castShadow = true;
+  scene.add(poles, heads);
+
   // blocks: i and j run from K_MIN to K_MAX - 1, so the block spans [i*STEP, (i+1)*STEP]
   for (let i = K_MIN; i < K_MAX; i++) {
     for (let j = K_MIN; j < K_MAX; j++) {
@@ -172,8 +210,9 @@ export function buildWorld(scene) {
   return { hospital: HOSPITAL, spawn: SPAWN };
 }
 
-// The sky: a dome that goes from the horizon colour up to blue. Keep it centred on the camera.
+// The sky: a dome that goes from the horizon colour up to blue, with soft clouds. Keep it centred on the camera.
 export function buildSky(scene) {
+  const group = new THREE.Group();
   const geo = new THREE.SphereGeometry(900, 24, 16);
   const top = new THREE.Color(0x3f8fd6), horizon = new THREE.Color(HORIZON);
   const pos = geo.attributes.position, cols = [];
@@ -183,10 +222,35 @@ export function buildSky(scene) {
     cols.push(c.r, c.g, c.b);
   }
   geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
-  const sky = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
-  sky.renderOrder = -1;
-  scene.add(sky);
-  return sky;
+  const dome = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
+  dome.renderOrder = -1;
+  group.add(dome);
+
+  // a cloud texture: soft white blobs on a transparent background
+  const cc = document.createElement('canvas');
+  cc.width = cc.height = 256;
+  const g = cc.getContext('2d');
+  const r = rng(5);
+  for (let i = 0; i < 9; i++) {
+    const x = 60 + r() * 136, y = 110 + (r() - 0.5) * 40, rad = 40 + r() * 40;
+    const grd = g.createRadialGradient(x, y, 0, x, y, rad);
+    grd.addColorStop(0, 'rgba(255,255,255,0.95)');
+    grd.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 256, 256);
+  }
+  const cloudTex = new THREE.CanvasTexture(cc);
+  cloudTex.colorSpace = THREE.SRGBColorSpace;
+  const cloudMat = new THREE.MeshBasicMaterial({ map: cloudTex, transparent: true, depthWrite: false, fog: false });
+  for (let i = 0; i < 14; i++) {
+    const ang = r() * Math.PI * 2;
+    const cl = new THREE.Mesh(new THREE.PlaneGeometry(160 + r() * 120, 60 + r() * 40), cloudMat);
+    cl.position.set(Math.cos(ang) * 620, 190 + r() * 110, Math.sin(ang) * 620);
+    cl.lookAt(0, cl.position.y, 0);
+    group.add(cl);
+  }
+  scene.add(group);
+  return group;
 }
 
 // Pushes a circle (p.x, p.z, radius r) out of every solid it overlaps, when the solid is taller than feetY.

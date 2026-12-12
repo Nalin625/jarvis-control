@@ -93,7 +93,7 @@
             android:name=".CityActivity"
             android:exported="false"
             android:label="Downtown"
-            android:screenOrientation="portrait"
+            android:screenOrientation="sensorLandscape"
             android:theme="@style/Theme.JarvisControl" />
 
         <activity

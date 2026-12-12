@@ -1,7 +1,7 @@
 // DOWNTOWN: an open city on foot and in cars. Walk, run, jump, shoot, steal cars, drive, and get chased by police.
 import * as THREE from 'three';
 import { buildWorld, pushOut, rng, SPAWN, STEP, EDGE, solids, trees, HOSPITAL } from './world.js';
-import { createPeople } from './people.js';
+import { createPeople, makeHuman, faceMaterial } from './people.js';
 import { makeCar, sync, drive, bumpCars, driveTraffic, policeThink, spawnPolice } from './vehicles.js';
 import { input, take, takeLook, bindButtons, bindStick, bindLook } from './input.js';
 import { makeMinimap } from './hud.js';
@@ -37,6 +37,10 @@ resize();
 // ---- the city, its people and its cars ----------------------------------------------------------
 buildWorld(scene);
 const people = createPeople(scene, FACES, NAMES);
+// your own body: your photo on the head, hidden while you drive
+const PLAYER_SKIN = 0xe0ac69;
+const playerBody = makeHuman(0x2d6cdf, 0x2c3e50, PLAYER_SKIN, faceMaterial(FACES[0] || null, PLAYER_SKIN));
+scene.add(playerBody);
 const cars = [];
 const rand = rng(4242);
 const pick = (a) => a[Math.floor(rand() * a.length)];
@@ -209,6 +213,7 @@ function step(dt) {
       P.x += (wx / len) * sp; P.z += (wz / len) * sp;
       P.h = turnTo(P.h, Math.atan2(wx, wz), 12 * dt);
     }
+    if (mag > 0.05) P.phase = (P.phase || 0) + dt * (i.run ? 14 : 9);
     if (take('jump') && P.y <= 0) P.vy = 7;
     P.vy -= 20 * dt;
     P.y = Math.max(0, P.y + P.vy * dt);
@@ -328,6 +333,12 @@ function frame(now) {
   placeCamera();
   renderer.render(scene, camera);
   if (running) minimap(P, cars, people.list);
+  playerBody.visible = !P.inCar && P.dead <= 0;
+  playerBody.position.set(P.x, P.y, P.z);
+  playerBody.rotation.y = P.h;
+  const u = playerBody.userData, sw = P.phase && P.y === 0 ? Math.sin(P.phase) * 0.6 : 0;
+  u.legL.rotation.x = sw; u.legR.rotation.x = -sw;
+  u.armL.rotation.x = -sw * 0.7; u.armR.rotation.x = sw * 0.7;
 }
 let lastNow = performance.now();
 requestAnimationFrame(frame);

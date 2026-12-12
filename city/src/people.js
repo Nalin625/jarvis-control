@@ -12,7 +12,7 @@ const PANTS = [0x2c3e50, 0x7f8c8d, 0x1e272e, 0x5d4037, 0x3949ab];
 const SKINS = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac];
 
 // Builds a human standing with its face towards local +z. Returns the group with limb references.
-function makeHuman(shirt, pants, skin, faceMat) {
+export function makeHuman(shirt, pants, skin, faceMat) {
   const g = new THREE.Group();
   const mat = (c) => new THREE.MeshLambertMaterial({ color: c });
   const box = (w, h, d, m, x, y, z) => {
@@ -35,7 +35,7 @@ function makeHuman(shirt, pants, skin, faceMat) {
 }
 
 // A face for the front of the head: the photo if one was given, otherwise a plain drawn face.
-function faceMaterial(photo, skin) {
+export function faceMaterial(photo, skin) {
   const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
   if (photo) {
     new THREE.TextureLoader().load(photo, (tex) => {

@@ -44,8 +44,8 @@ class GamesActivity : Activity() {
     }
 
     private fun open(id: String) {
-        if (id == "shooter") {
-            startActivity(android.content.Intent(this, ShooterActivity::class.java))
+        if (id == "city") {
+            startActivity(android.content.Intent(this, CityActivity::class.java))
             return
         }
         val g: GameView = when (id) {
@@ -95,7 +95,7 @@ class GamesActivity : Activity() {
         fun withAlpha(c: Int, a: Int) = Color.argb(a.coerceIn(0, 255), Color.red(c), Color.green(c), Color.blue(c))
 
         val GAMES = listOf(
-            Triple("shooter", "STRIKE ZONE", "3D SHOOTER"),
+            Triple("city", "DOWNTOWN", "DRIVE & SHOOT"),
             Triple("snake", "SNAKE", "SWIPE TO STEER"),
             Triple("2048", "2048", "SWIPE TO MERGE"),
             Triple("tictac", "TIC-TAC-TOE", "BEAT JARVIS"),
@@ -214,7 +214,7 @@ class GamesActivity : Activity() {
                 "snake" -> { val path = Path(); path.moveTo(cx - r, cy + r * .6f); path.cubicTo(cx - r * .2f, cy - r * 1.4f, cx + r * .2f, cy + r * 1.4f, cx + r, cy - r * .6f); c.drawPath(path, p) }
                 "2048" -> { val q = r * .8f; c.drawRoundRect(RectF(cx - q, cy - q, cx + q, cy + q), 6 * d, 6 * d, p); c.drawLine(cx, cy - q, cx, cy + q, p); c.drawLine(cx - q, cy, cx + q, cy, p) }
                 "tictac" -> { c.drawLine(cx - r, cy - r, cx - r * .1f, cy + r * .1f, p); c.drawLine(cx - r * .1f, cy - r, cx - r, cy + r * .1f, p); c.drawCircle(cx + r * .55f, cy + r * .45f, r * .5f, p) }
-                "shooter" -> { c.drawCircle(cx, cy, r * .7f, p); c.drawLine(cx - r, cy, cx - r * .35f, cy, p); c.drawLine(cx + r * .35f, cy, cx + r, cy, p); c.drawLine(cx, cy - r, cx, cy - r * .35f, p); c.drawLine(cx, cy + r * .35f, cx, cy + r, p) }
+                "city" -> { c.drawRect(cx - r, cy - r * .2f, cx - r * .25f, cy + r, p); c.drawRect(cx - r * .1f, cy - r, cx + r * .5f, cy + r, p); c.drawRect(cx + r * .6f, cy - r * .5f, cx + r, cy + r, p) }
                 "memory" -> { c.drawRoundRect(RectF(cx - r, cy - r * .8f, cx - r * .1f, cy + r * .8f), 5 * d, 5 * d, p); c.drawRoundRect(RectF(cx + r * .1f, cy - r * .8f, cx + r, cy + r * .8f), 5 * d, 5 * d, p) }
                 "reaction" -> { val path = Path(); path.moveTo(cx + r * .2f, cy - r); path.lineTo(cx - r * .5f, cy + r * .1f); path.lineTo(cx + r * .1f, cy + r * .1f); path.lineTo(cx - r * .2f, cy + r); path.lineTo(cx + r * .6f, cy - r * .2f); path.lineTo(cx, cy - r * .2f); path.close(); c.drawPath(path, p) }
                 else -> { c.drawCircle(cx, cy, r, p); c.drawCircle(cx, cy, r * .6f, p); p.style = Paint.Style.FILL; c.drawCircle(cx, cy, r * .2f, p) }

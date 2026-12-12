@@ -1,7 +1,7 @@
 {
-  "name": "strike-zone",
+  "name": "downtown",
   "private": true,
-  "description": "STRIKE ZONE, the Jarvis phone shooter (three.js, bundled for the Android WebView)",
+  "description": "DOWNTOWN, the Jarvis phone open-world game (three.js, bundled for the Android WebView)",
   "scripts": {
     "build": "sh build.sh"
   },

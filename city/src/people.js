@@ -1,0 +1,192 @@
+// People on foot: civilians and the four photo friends. They walk the sidewalks (8 m from each road centre),
+// flee when shot at or when a crime happens near them, and come back after a while somewhere else.
+import * as THREE from 'three';
+import { pushOut, rng, STEP, EDGE } from './world.js';
+
+const SIDEWALK = 8;                  // sidewalk centre line, 8 m from a road centre
+const CIVILIANS = 20;
+const WALK = 1.9, FLEE = 6.2;
+const HP = 60, FRIEND_HP = 100;
+const SHIRTS = [0xc0392b, 0x2980b9, 0x27ae60, 0xf1c40f, 0x8e44ad, 0xecf0f1, 0x34495e, 0xe67e22];
+const PANTS = [0x2c3e50, 0x7f8c8d, 0x1e272e, 0x5d4037, 0x3949ab];
+const SKINS = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac];
+
+// Builds a human standing with its face towards local +z. Returns the group with limb references.
+function makeHuman(shirt, pants, skin, faceMat) {
+  const g = new THREE.Group();
+  const mat = (c) => new THREE.MeshLambertMaterial({ color: c });
+  const box = (w, h, d, m, x, y, z) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+    mesh.position.set(x, y, z);
+    g.add(mesh);
+    return mesh;
+  };
+  const legL = box(0.18, 0.8, 0.2, mat(pants), -0.14, 0.4, 0);
+  const legR = box(0.18, 0.8, 0.2, mat(pants), 0.14, 0.4, 0);
+  box(0.5, 0.7, 0.28, mat(shirt), 0, 1.15, 0);
+  const armL = box(0.14, 0.6, 0.14, mat(shirt), -0.34, 1.1, 0);
+  const armR = box(0.14, 0.6, 0.14, mat(shirt), 0.34, 1.1, 0);
+  const headM = [mat(skin), mat(skin), mat(skin), mat(skin), faceMat, mat(skin)];   // +z side is the face
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.36, 0.36), headM);
+  head.position.set(0, 1.6, 0);
+  g.add(head);
+  g.userData = { legL, legR, armL, armR, head };
+  return g;
+}
+
+// A face for the front of the head: the photo if one was given, otherwise a plain drawn face.
+function faceMaterial(photo, skin) {
+  const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  if (photo) {
+    new THREE.TextureLoader().load(photo, (tex) => {
+      tex.colorSpace = THREE.SRGBColorSpace;
+      mat.map = tex; mat.color.set(0xffffff); mat.needsUpdate = true;
+    }, undefined, () => {});
+    return mat;
+  }
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const x = c.getContext('2d');
+  x.fillStyle = '#' + skin.toString(16).padStart(6, '0'); x.fillRect(0, 0, 64, 64);
+  x.fillStyle = '#1b1b1b';
+  x.fillRect(18, 24, 8, 8); x.fillRect(38, 24, 8, 8);
+  x.fillStyle = '#7a2e2e'; x.fillRect(22, 42, 20, 4);
+  mat.map = new THREE.CanvasTexture(c);
+  return mat;
+}
+
+export function createPeople(scene, faces, names) {
+  const rand = rng(777);
+  const pick = (a) => a[Math.floor(rand() * a.length)];
+  const list = [];
+
+  // a random spot on a sidewalk, at least `far` metres from (px, pz)
+  function spot(px, pz, far) {
+    for (let t = 0; t < 12; t++) {
+      const k = Math.floor(rand() * 11) - 5;
+      const side = rand() < 0.5 ? -SIDEWALK : SIDEWALK;
+      const along = (rand() * 2 - 1) * (EDGE - 8);
+      const axis = rand() < 0.5 ? 'z' : 'x';
+      const line = k * STEP + side;
+      if (Math.abs(line) > EDGE - 4) continue;     // no sidewalks beyond the edge of the map
+      const x = axis === 'z' ? line : along, z = axis === 'z' ? along : line;
+      if (Math.hypot(x - px, z - pz) >= far) return { x, z, axis, dir: rand() < 0.5 ? -1 : 1 };
+    }
+    return { x: 30, z: 46, axis: 'z', dir: 1 };
+  }
+
+  function place(p, s) {
+    p.x = s.x; p.z = s.z; p.axis = s.axis; p.dir = s.dir;
+    p.hp = p.friend ? FRIEND_HP : HP;
+    p.alive = true; p.state = 'walk'; p.timer = 8 + rand() * 12; p.fall = 0;
+    p.root.visible = true; p.root.rotation.x = 0;
+    p.root.position.set(p.x, 0, p.z);
+  }
+
+  function addPerson(i, friend) {
+    const skin = pick(SKINS);
+    const photo = friend ? faces[i] : null;
+    const root = makeHuman(friend ? 0x2d6cdf : pick(SHIRTS), pick(PANTS), skin, faceMaterial(photo, skin));
+    scene.add(root);
+    const p = { root, friend, idx: i, name: friend ? names[i] : null, speed: friend ? WALK + 0.2 : WALK + rand() * 0.4, phase: rand() * 6 };
+    place(p, spot(0, 0, 0));
+    list.push(p);
+    return p;
+  }
+
+  // the four friends, then the civilians
+  for (let i = 1; i < 5; i++) addPerson(i, true);
+  for (let i = 0; i < CIVILIANS; i++) addPerson(-1, false);
+
+  function respawn(p, px, pz) { place(p, spot(px, pz, 70)); }
+
+  return {
+    list,
+    // one frame: walking, fleeing, fallen bodies and respawns
+    update(dt, px, pz) {
+      for (const p of list) {
+        if (!p.alive) {
+          p.fall = Math.min(1, p.fall + dt * 2.5);
+          p.root.rotation.x = -Math.PI / 2 * p.fall;
+          p.root.position.y = 0.2 * p.fall;
+          p.timer -= dt;
+          if (p.timer <= 0) respawn(p, px, pz);
+          continue;
+        }
+        if (p.state === 'flee') {
+          // run directly away from the player; leave the map area after a while and come back elsewhere
+          const dx = p.x - px, dz = p.z - pz, d = Math.hypot(dx, dz) || 1;
+          const sp = FLEE * dt;
+          p.x += (dx / d) * sp; p.z += (dz / d) * sp;
+          p.root.rotation.y = Math.atan2(dx, dz);
+          p.timer -= dt;
+          if (p.timer <= 0) respawn(p, px, pz);
+        } else {
+          p.timer -= dt;
+          if (p.timer <= 0) { p.dir = -p.dir; p.timer = 8 + rand() * 12; }
+          const step = p.speed * dt * p.dir;
+          if (p.axis === 'z') p.z += step; else p.x += step;
+          if (Math.abs(p.z) > EDGE - 4 || Math.abs(p.x) > EDGE - 4) p.dir = -p.dir;
+          p.root.rotation.y = p.axis === 'z' ? (p.dir > 0 ? 0 : Math.PI) : (p.dir > 0 ? Math.PI / 2 : -Math.PI / 2);
+        }
+        const hit = pushOut(p, 0.35, 0);
+        if (hit && p.state === 'walk') p.dir = -p.dir;
+        p.root.position.set(p.x, 0, p.z);
+        // a little leg and arm swing while moving
+        p.phase += dt * p.speed * 6;
+        const u = p.root.userData, s = Math.sin(p.phase) * 0.6;
+        u.legL.rotation.x = s; u.legR.rotation.x = -s;
+        u.armL.rotation.x = -s * 0.7; u.armR.rotation.x = s * 0.7;
+      }
+    },
+    // who is standing at (x, z) within `radius`; they run off, and the count is returned (crimes they saw)
+    witnesses(x, z, radius) {
+      let n = 0;
+      for (const p of list) {
+        if (!p.alive || p.state === 'flee') continue;
+        if (Math.hypot(p.x - x, p.z - z) <= radius) {
+          p.state = 'flee'; p.timer = 12; n++;
+        }
+      }
+      return n;
+    },
+    // a vehicle at (x, z) moving fast enough knocks down whoever it reaches. Returns the number killed.
+    runOver(x, z, r) {
+      let n = 0;
+      for (const p of list) {
+        if (!p.alive) continue;
+        if (Math.hypot(p.x - x, p.z - z) < r + 0.4) { p.alive = false; p.hp = 0; p.fall = 0; p.timer = 14; n++; }
+      }
+      return n;
+    },
+    // the nearest person along a ray (origin, unit direction) within range; body shots and headshots
+    shoot(ox, oy, oz, dx, dy, dz, range) {
+      let best = null;
+      for (const p of list) {
+        if (!p.alive) continue;
+        const cy = 1.0;
+        // distance along the ray to the person's centre, then how far off the ray
+        const tx = p.x - ox, ty = cy - oy, tz = p.z - oz;
+        const t = tx * dx + ty * dy + tz * dz;
+        if (t < 0 || t > range) continue;
+        const qx = ox + dx * t - p.x, qy = oy + dy * t - cy, qz = oz + dz * t - p.z;
+        const off = Math.hypot(qx, qy, qz);
+        if (off > 0.5) continue;
+        const headshot = oy + dy * t > 1.4;
+        if (!best || t < best.dist) best = { person: p, dist: t, head: headshot };
+      }
+      return best;
+    },
+    // damage a person; returns true if that killed them
+    hurt(p, amount, head) {
+      if (!p.alive) return false;
+      p.hp -= head ? HP * 3 : amount;
+      if (p.hp <= 0) {
+        p.alive = false; p.hp = 0; p.fall = 0; p.timer = 14;
+        return true;
+      }
+      p.state = 'flee'; p.timer = 12;
+      return false;
+    },
+  };
+}

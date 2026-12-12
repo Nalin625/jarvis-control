@@ -11,10 +11,10 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 
 /**
- * STRIKE ZONE, the 3D shooter in the Arcade. The game is a web page bundled in assets/shooter
- * (three.js). It runs in a WebView and only loads its own files: nothing here uses the network.
+ * DOWNTOWN, the open-world game in the Arcade: walk, drive and shoot in a city. The game is a web page
+ * bundled in assets/city (three.js). It runs in a WebView and only loads its own files: nothing here uses the network.
  */
-class ShooterActivity : Activity() {
+class CityActivity : Activity() {
 
     private var web: WebView? = null
 
@@ -37,7 +37,7 @@ class ShooterActivity : Activity() {
                 // stay on the game page: any link or redirect to somewhere else is ignored
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = true
             }
-            loadUrl("file:///android_asset/shooter/index.html")
+            loadUrl("file:///android_asset/city/index.html")
         }
         setContentView(view)
         web = view

@@ -90,9 +90,9 @@
             android:theme="@style/Theme.JarvisControl" />
 
         <activity
-            android:name=".ShooterActivity"
+            android:name=".CityActivity"
             android:exported="false"
-            android:label="Strike Zone"
+            android:label="Downtown"
             android:screenOrientation="portrait"
             android:theme="@style/Theme.JarvisControl" />
 

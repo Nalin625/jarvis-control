@@ -1,7 +1,7 @@
 // DOWNTOWN: an open city on foot and in cars. Walk, run, jump, shoot, steal cars, drive, and get chased by police.
 import * as THREE from 'three';
 import { buildWorld, buildSky, pushOut, rng, SPAWN, STEP, EDGE, solids, trees, HOSPITAL, HORIZON } from './world.js';
-import { createPeople, makeHuman, faceMaterial } from './people.js';
+import { createPeople, makeHuman } from './people.js';
 import { makeCar, sync, drive, bumpCars, driveTraffic, policeThink, spawnPolice } from './vehicles.js';
 import { input, take, takeLook, bindButtons, bindStick, bindLook } from './input.js';
 import { makeMinimap } from './hud.js';
@@ -57,7 +57,7 @@ const sky = buildSky(scene);
 const people = createPeople(scene, FACES, NAMES);
 // your own body: your photo on the head, hidden while you drive
 const PLAYER_SKIN = 0xe0ac69;
-const playerBody = makeHuman(0x2d6cdf, 0x2c3e50, PLAYER_SKIN, faceMaterial(FACES[0] || null, PLAYER_SKIN), { hair: 0x1b1b1b, long: false });
+const playerBody = makeHuman({ shirt: 0x2d6cdf, pants: 0x2c3e50, skin: PLAYER_SKIN, hair: 0x1b1b1b, curly: false, long: false, sleeve: 'long' }, FACES[0] || null);
 scene.add(playerBody);
 const cars = [];
 const rand = rng(4242);

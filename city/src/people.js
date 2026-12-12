@@ -12,72 +12,166 @@ const SHIRTS = [0xc0392b, 0x2980b9, 0x27ae60, 0xf1c40f, 0x8e44ad, 0xecf0f1, 0x34
 const PANTS = [0x2c3e50, 0x7f8c8d, 0x1e272e, 0x5d4037, 0x3949ab];
 const SKINS = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac];
 
-// The four friends, dressed like the photos: [1] B2 (grey tee, jeans), [2] PARI (red dress), [3] SITARA (brown dress), [4] RUDRANSH (grey jacket, jeans).
+// The four friends, dressed like the photos. makeHuman reads these looks.
+//   [1] B2: grey tee, dark jeans, short curly hair
+//   [2] PARI: long red gown, long hair
+//   [3] SITARA: brown ribbed mini dress, long curly hair
+//   [4] RUDRANSH: grey overshirt over a white tee, blue jeans, short hair
 const FRIEND_LOOK = {
-  1: { shirt: 0x8c9ca6, pants: 0x2b3442, skin: 0x6b4330, hair: 0x140e0c, long: false },
-  2: { shirt: 0x8e1b2c, pants: 0x7a1424, skin: 0xd9a07a, hair: 0x141010, long: true, dress: true },
-  3: { shirt: 0x5a2c22, pants: 0x5a2c22, skin: 0x9c6a4f, hair: 0x0d0a0a, long: true, dress: true },
-  4: { shirt: 0xcfc9bb, pants: 0x2f5f9e, skin: 0xc98f6b, hair: 0x141414, long: false },
+  1: { shirt: 0x8c9ca6, pants: 0x2b3442, skin: 0x6b4330, hair: 0x140e0c, curly: true, long: false, sleeve: 'short' },
+  2: { shirt: 0x8e1b2c, pants: 0x8e1b2c, skin: 0xd9a07a, hair: 0x141010, curly: false, long: true, dress: 'gown', sleeve: 'short' },
+  3: { shirt: 0x5a2c22, pants: 0x5a2c22, skin: 0x9c6a4f, hair: 0x0d0a0a, curly: true, long: true, dress: 'mini', sleeve: 'short' },
+  4: { shirt: 0xf0efea, pants: 0x2f5f9e, skin: 0xc98f6b, hair: 0x141414, curly: false, long: false, jacket: 0xbfbcb4, sleeve: 'long' },
 };
 const HAIRS = [0x1b1b1b, 0x3b2a1c, 0x7a5a36, 0x2a2a2a, 0xb8860b];
 
-// Builds a human standing with its face towards local +z. Returns the group with limb references.
-// look (optional): { shirt, pants, skin, hair, long, dress } for the clothes and hair.
-export function makeHuman(shirt, pants, skin, faceMat, look = null) {
-  const g = new THREE.Group();
-  const mat = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8 });
-  const box = (w, h, d, m, x, y, z) => {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
-    mesh.position.set(x, y, z);
-    mesh.castShadow = true;
-    g.add(mesh);
-    return mesh;
+// The face: the photo cropped to a soft-edged oval, so it sits on the head rather than looking like a square.
+// With no photo yet, a simple drawn face on the skin colour.
+export function faceMaterial(photo, skin) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 384;
+  const g = c.getContext('2d');
+  const mask = () => {
+    g.globalCompositeOperation = 'destination-in';
+    const grd = g.createRadialGradient(192, 196, 130, 192, 196, 192);
+    grd.addColorStop(0, 'rgba(0,0,0,1)');
+    grd.addColorStop(0.75, 'rgba(0,0,0,0.9)');
+    grd.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 384, 384);
+    g.globalCompositeOperation = 'source-over';
   };
-  const shoe = mat(0x1d1d1d);
-  const legL = box(0.18, 0.8, 0.2, mat(pants), -0.14, 0.4, 0);
-  const legR = box(0.18, 0.8, 0.2, mat(pants), 0.14, 0.4, 0);
-  box(0.2, 0.12, 0.3, shoe, -0.14, 0.06, 0.04);
-  box(0.2, 0.12, 0.3, shoe, 0.14, 0.06, 0.04);
-  box(0.5, 0.7, 0.28, mat(shirt), 0, 1.15, 0);
-  if (look && look.dress) box(0.56, 0.95, 0.34, mat(shirt), 0, 0.6, 0);   // a long dress covers the legs
-  const armL = box(0.14, 0.6, 0.14, mat(shirt), -0.34, 1.1, 0);
-  const armR = box(0.14, 0.6, 0.14, mat(shirt), 0.34, 1.1, 0);
-  const headM = [mat(skin), mat(skin), mat(skin), mat(skin), faceMat, mat(skin)];   // +z side is the face
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.36, 0.36), headM);
-  head.position.set(0, 1.6, 0);
-  head.castShadow = true;
-  g.add(head);
-  if (look && look.hair !== undefined) {
-    const hair = mat(look.hair);
-    box(0.38, 0.1, 0.38, hair, 0, 1.8, -0.01);                     // hair on top
-    box(0.38, 0.14, 0.08, hair, 0, 1.7, -0.19);                    // back of the head
-    if (look.long) box(0.4, 0.5, 0.1, hair, 0, 1.4, -0.19);      // long hair down the back
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.6, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -2 });
+  const drawn = () => {
+    g.clearRect(0, 0, 384, 384);
+    g.fillStyle = '#' + skin.toString(16).padStart(6, '0');
+    g.fillRect(0, 0, 384, 384);
+    g.fillStyle = '#1b1b1b';
+    g.beginPath(); g.ellipse(132, 172, 24, 16, 0, 0, Math.PI * 2); g.ellipse(252, 172, 24, 16, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#7a2e2e'; g.lineWidth = 12;
+    g.beginPath(); g.arc(192, 262, 52, 0.25, Math.PI - 0.25); g.stroke();
+    mask();
+    tex.needsUpdate = true;
+  };
+  if (photo) {
+    const img = new Image();
+    img.onload = () => {
+      g.clearRect(0, 0, 384, 384);
+      g.drawImage(img, 0, 0, 384, 384);
+      mask();
+      tex.needsUpdate = true;
+    };
+    img.onerror = drawn;
+    img.src = photo;
+  } else {
+    drawn();
   }
-  g.userData = { legL, legR, armL, armR, head };
-  return g;
+  return mat;
 }
 
-// A face for the front of the head: the photo if one was given, otherwise a plain drawn face.
-export function faceMaterial(photo, skin) {
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 });
-  if (photo) {
-    new THREE.TextureLoader().load(photo, (tex) => {
-      tex.colorSpace = THREE.SRGBColorSpace;
-      mat.map = tex; mat.color.set(0xffffff); mat.needsUpdate = true;
-    }, undefined, () => {});
-    return mat;
+// A rounded person standing with the face towards local +z, feet on the floor. The limbs hang from hip and
+// shoulder pivots, so they swing from the joint. look: { shirt, pants, skin, hair, curly, long, sleeve ('short' or
+// 'long'), dress ('mini' or 'gown'), jacket }. photo: a face photo as a data URL, or null.
+export function makeHuman(look, photo = null) {
+  const g = new THREE.Group();
+  const std = (c, rough = 0.8) => new THREE.MeshStandardMaterial({ color: c, roughness: rough });
+  const mesh = (geo, m, parent, x, y, z) => {
+    const o = new THREE.Mesh(geo, m);
+    o.position.set(x, y, z);
+    o.castShadow = true;
+    (parent || g).add(o);
+    return o;
+  };
+  const ell = (r, m, x, y, z, sx, sy, sz, parent) => {
+    const o = mesh(new THREE.SphereGeometry(r, 16, 12), m, parent, x, y, z);
+    o.scale.set(sx, sy, sz);
+    return o;
+  };
+  const cap = (r, len, m, x, y, z, parent) => mesh(new THREE.CapsuleGeometry(r, len, 4, 10), m, parent, x, y, z);
+
+  const skin = std(look.skin), shirt = std(look.shirt), pants = std(look.pants);
+  const hair = std(look.hair, 0.6), shoe = std(0x1d1d1d, 0.5);
+  const sleeve = look.jacket !== undefined ? std(look.jacket) : shirt;
+
+  // legs: a pivot at each hip. A gown hides the legs; a mini dress shows them as skin.
+  const hipL = new THREE.Group(), hipR = new THREE.Group();
+  hipL.position.set(-0.105, 0.92, 0); hipR.position.set(0.105, 0.92, 0);
+  g.add(hipL, hipR);
+  if (look.dress !== 'gown') {
+    const legs = look.dress === 'mini' ? skin : pants;
+    cap(0.072, 0.6, legs, 0, -0.42, 0, hipL);
+    cap(0.072, 0.6, legs, 0, -0.42, 0, hipR);
   }
-  const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const x = c.getContext('2d');
-  x.fillStyle = '#' + skin.toString(16).padStart(6, '0'); x.fillRect(0, 0, 64, 64);
-  x.fillStyle = '#1b1b1b';
-  x.fillRect(18, 24, 8, 8); x.fillRect(38, 24, 8, 8);
-  x.fillStyle = '#7a2e2e'; x.fillRect(22, 42, 20, 4);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  mat.map = t;
-  return mat;
+  ell(0.075, shoe, 0, -0.87, 0.04, 0.9, 0.6, 1.7, hipL);
+  ell(0.075, shoe, 0, -0.87, 0.04, 0.9, 0.6, 1.7, hipR);
+
+  // trunk: one smooth lathe with a waist (radius by height), squashed front to back so it is not round
+  if (!look.dress) ell(0.165, pants, 0, 0.9, 0, 1.0, 0.75, 0.7);   // trousers cover the hip joints
+  const trunkPts = [[0, 0.93], [0.15, 0.93], [0.172, 0.99], [0.155, 1.07], [0.14, 1.13], [0.16, 1.24],
+    [0.165, 1.33], [0.15, 1.42], [0.095, 1.49], [0, 1.5]].map(([r, y]) => new THREE.Vector2(r, y));
+  const trunk = mesh(new THREE.LatheGeometry(trunkPts, 20), shirt, null, 0, 0, 0);
+  trunk.scale.z = 0.72;
+  if (look.jacket !== undefined) {
+    const jp = trunkPts.slice(1, -2).map((v) => new THREE.Vector2(v.x * 1.08 + 0.012, v.y));
+    const jacketShell = mesh(new THREE.LatheGeometry(jp, 20), sleeve, null, 0, 0, 0);
+    jacketShell.scale.z = 0.74;
+  }
+  mesh(new THREE.CylinderGeometry(0.05, 0.055, 0.12, 12), skin, null, 0, 1.56, 0);   // neck
+
+  // dresses: a cone from the waist down
+  const dressMat = new THREE.MeshStandardMaterial({ color: look.shirt, roughness: 0.8, side: THREE.DoubleSide });
+  if (look.dress === 'mini') {
+    const pts = [new THREE.Vector2(0.15, 0.98), new THREE.Vector2(0.19, 0.9), new THREE.Vector2(0.23, 0.74), new THREE.Vector2(0.26, 0.6)];
+    mesh(new THREE.LatheGeometry(pts, 24), dressMat, null, 0, 0, 0).scale.z = 0.8;
+  } else if (look.dress === 'gown') {
+    const pts = [new THREE.Vector2(0.15, 0.98), new THREE.Vector2(0.19, 0.9), new THREE.Vector2(0.2, 0.8),
+      new THREE.Vector2(0.25, 0.55), new THREE.Vector2(0.31, 0.3), new THREE.Vector2(0.36, 0.1), new THREE.Vector2(0.37, 0.05)];
+    mesh(new THREE.LatheGeometry(pts, 24), dressMat, null, 0, 0, 0).scale.z = 0.8;
+  }
+
+  // head, ears, and the face on the front of it
+  const head = ell(0.125, skin, 0, 1.68, 0, 0.95, 1.12, 0.98);
+  ell(0.028, skin, -0.118, 1.67, 0, 0.6, 1, 1);
+  ell(0.028, skin, 0.118, 1.67, 0, 0.6, 1, 1);
+  const face = new THREE.Mesh(new THREE.CircleGeometry(0.1, 40), faceMaterial(photo, look.skin));
+  face.position.set(0, 1.67, 0.128);
+  g.add(face);
+
+  // hair: a cap, curls at the back if curly, and long hair down the back if long
+  ell(0.13, hair, 0, 1.745, -0.02, 1.0, 0.45, 1.0);
+  if (look.curly) {
+    // curls sit on the skull over the top and back (a golden-angle spread), so they read as one curly head of hair
+    const N = 22, golden = Math.PI * (3 - Math.sqrt(5));
+    for (let i = 0; i < N; i++) {
+      const a = 0.35 + (i / N) * 1.9;             // polar angle from the top of the head
+      const t = i * golden;                       // azimuth
+      const dx = Math.sin(a) * Math.cos(t), dy = Math.cos(a), dz = Math.sin(a) * Math.sin(t);
+      if (dz > 0.25) continue;                    // keep the curls off the face side
+      ell(0.052, hair, dx * 0.122, 1.69 + dy * 0.12, dz * 0.12 - 0.005, 1, 0.95, 1);
+    }
+  }
+  if (look.long) cap(0.085, 0.55, hair, 0, 1.22, -0.12);
+
+  // arms: pivots at the shoulders. Short sleeves show the forearm as skin; long sleeves cover it.
+  const shL = new THREE.Group(), shR = new THREE.Group();
+  shL.position.set(-0.215, 1.42, 0); shR.position.set(0.215, 1.42, 0);
+  g.add(shL, shR);
+  for (const sh of [shL, shR]) {
+    ell(0.062, sleeve, 0, 0, 0, 1, 1, 1, sh);
+    if (look.sleeve === 'short') {
+      cap(0.06, 0.12, sleeve, 0, -0.1, 0, sh);
+      cap(0.05, 0.3, skin, 0, -0.31, 0, sh);
+    } else {
+      cap(0.058, 0.42, sleeve, 0, -0.27, 0, sh);
+    }
+    ell(0.05, skin, 0, -0.52, 0.01, 0.85, 1.1, 0.7, sh);   // hand
+  }
+
+  g.userData = { legL: hipL, legR: hipR, armL: shL, armR: shR, head };
+  return g;
 }
 
 export function createPeople(scene, faces, names) {
@@ -127,10 +221,9 @@ export function createPeople(scene, faces, names) {
   function addPerson(i, friend) {
     const skin = pick(SKINS);
     const photo = friend ? faces[i] : null;
-    const look = friend ? FRIEND_LOOK[i] : { hair: pick(HAIRS), long: rand() < 0.3 };
-    const useSkin = friend ? look.skin : skin;
-    const root = makeHuman(friend ? look.shirt : pick(SHIRTS), friend ? look.pants : pick(PANTS), useSkin,
-      faceMaterial(photo, useSkin), look);
+    const look = friend ? FRIEND_LOOK[i] : { shirt: pick(SHIRTS), pants: pick(PANTS), skin, hair: pick(HAIRS),
+      long: rand() < 0.3, curly: rand() < 0.4, sleeve: rand() < 0.5 ? 'short' : 'long' };
+    const root = makeHuman(look, photo);
     scene.add(root);
     const p = { root, friend, idx: i, name: friend ? names[i] : null, speed: friend ? WALK + 0.2 : WALK + rand() * 0.4, phase: rand() * 6 };
     place(p, spot(0, 0, 0));

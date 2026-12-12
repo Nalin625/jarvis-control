@@ -5,13 +5,20 @@ import { createPeople, makeHuman, faceMaterial } from './people.js';
 import { makeCar, sync, drive, bumpCars, driveTraffic, policeThink, spawnPolice } from './vehicles.js';
 import { input, take, takeLook, bindButtons, bindStick, bindLook } from './input.js';
 import { makeMinimap } from './hud.js';
+import { createPhone } from './phone.js';
 
 const $ = (id) => document.getElementById(id);
 const WALK = 4.2, RUN = 7.6;
 const CAR_R = 1.8;
 const MAG = 15, RELOAD = 1.4, FIRE_CD = 0.13, SHOT_RANGE = 130;
 const POLICE_FIRE = 0.8, POLICE_DMG = 9;
-const NAMES = window.FACE_NAMES || ['YOU', 'BLAZE', 'NOVA', 'VIPER', 'GHOST'];
+const NAMES = window.FACE_NAMES || ['YOU', 'B2', 'PARI', 'SITARA', 'RUDRANSH'];
+const CONTACTS = [
+  { idx: 1, name: 'B2', line: 'yo, where you at?' },
+  { idx: 2, name: 'PARI', line: "come get me, I'm bored" },
+  { idx: 3, name: 'SITARA', line: "I'm close, on my way" },
+  { idx: 4, name: 'RUDRANSH', line: 'bro, wait up, coming' },
+];
 const FACES = window.FACE_PHOTOS || [];
 const COLOURS = [0xc0392b, 0x2471a3, 0xf1c40f, 0x1e8449, 0x7d3c98, 0xdfe6e9, 0x2c3e50, 0xe67e22];
 
@@ -143,6 +150,8 @@ function die() {
   if (P.inCar) { P.inCar.kind = 'parked'; P.inCar.v = 0; P.inCar = null; }
   stars = 0;
   clearPolice();
+  people.dismissAll();
+  phone.hangUp();
   $('banner').style.opacity = '1';
   $('banner').textContent = 'WASTED';
   bannerTimer = 3.5;
@@ -182,6 +191,7 @@ function getOut() {
 // ---- one step of the game ---------------------------------------------------------------------
 function step(dt) {
   T += dt;
+  if (take('phone')) phone.toggle();
   const i = input();
   const look = takeLook();
   // look: arrows and drag turn the camera (only when not steering a car on keys we also use)
@@ -241,10 +251,10 @@ function step(dt) {
   for (const c of cars) {
     if (c.kind === 'traffic') { driveTraffic(c, dt, cars); sync(c); }
     if (c.kind === 'player' && Math.abs(c.v) > 4) {
-      const k = people.runOver(c.x, c.z, CAR_R);
+      const k = people.runOver(c.x, c.z, CAR_R, false);
       if (k) { P.kills += k; addWanted(1); say('HIT AND RUN', 1.5); }
     } else if (c.kind !== 'player' && Math.abs(c.v) > 4) {
-      people.runOver(c.x, c.z, CAR_R);
+      people.runOver(c.x, c.z, CAR_R, true);
     }
   }
   for (let n = cars.length - 1; n >= 0; n--) {
@@ -279,6 +289,7 @@ function step(dt) {
   }
 
   people.update(dt, P.x, P.z);
+  phone.update(dt);
   updateHud(dt);
 }
 
@@ -354,6 +365,13 @@ $('btn-play').addEventListener('click', start);
 bindButtons();
 bindStick($('stick'), $('knob'));
 bindLook($('look'));
+const phone = createPhone({
+  contacts: CONTACTS, faces: FACES,
+  onCall: (idx) => people.callFriend(idx, P.x, P.z),
+  onDone: (name, ok) => say(ok ? name + ' is on the way' : name + ' is not around', 2.5),
+});
+phone.bind();
+$('btn-phone').addEventListener('pointerdown', (e) => { e.preventDefault(); phone.open(); });
 
 // Used by the headless tests (and to freeze the world while the menu is up).
 window.city = {
@@ -376,6 +394,7 @@ window.city = {
   debug: {
     P, cam, cars, people, trees,
     setStars(n) { stars = n; lastCrime = T; },
+    clearPolice() { for (const c of cars) if (c.kind === 'police') c.expire = 0.01; },
     teleport(x, z, h) { if (P.inCar) { P.inCar.x = x; P.inCar.z = z; if (h !== undefined) P.inCar.h = h; } else { P.x = x; P.z = z; if (h !== undefined) P.h = h; } },
     nearestCar: (r) => nearestCar(r),
     getIn(c) { getIn(c); },

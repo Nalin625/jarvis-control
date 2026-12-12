@@ -10,6 +10,7 @@ window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.code === 'KeyE') pulses.add('act');
   if (e.code === 'KeyR') pulses.add('reload');
+  if (e.code === 'KeyQ') pulses.add('phone');
   if (e.code === 'Space') pulses.add('jump');
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));

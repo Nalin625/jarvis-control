@@ -2,6 +2,7 @@
 // flee when shot at or when a crime happens near them, and come back after a while somewhere else.
 import * as THREE from 'three';
 import { pushOut, rng, STEP, EDGE } from './world.js';
+import { blocked } from './vehicles.js';
 
 const SIDEWALK = 8;                  // sidewalk centre line, 8 m from a road centre
 const CIVILIANS = 20;
@@ -64,9 +65,9 @@ export function createPeople(scene, faces, names) {
   function spot(px, pz, far) {
     for (let t = 0; t < 12; t++) {
       const k = Math.floor(rand() * 11) - 5;
-      const side = rand() < 0.5 ? -SIDEWALK : SIDEWALK;
       const along = (rand() * 2 - 1) * (EDGE - 8);
       const axis = rand() < 0.5 ? 'z' : 'x';
+      const side = rand() < 0.5 ? -SIDEWALK : SIDEWALK;
       const line = k * STEP + side;
       if (Math.abs(line) > EDGE - 4) continue;     // no sidewalks beyond the edge of the map
       const x = axis === 'z' ? line : along, z = axis === 'z' ? along : line;
@@ -81,6 +82,22 @@ export function createPeople(scene, faces, names) {
     p.alive = true; p.state = 'walk'; p.timer = 8 + rand() * 12; p.fall = 0;
     p.root.visible = true; p.root.rotation.x = 0;
     p.root.position.set(p.x, 0, p.z);
+  }
+
+  // a spot 'min'..'max' metres from (px, pz), on a sidewalk, with a clear line to them
+  function nearSpot(px, pz, min, max) {
+    for (let t = 0; t < 60; t++) {
+      const ang = rand() * Math.PI * 2, r = min + rand() * (max - min);
+      const x = px + Math.cos(ang) * r, z = pz + Math.sin(ang) * r;
+      const kx = Math.round(x / STEP) * STEP, kz = Math.round(z / STEP) * STEP;
+      let s;
+      if (Math.abs(x - kx) < Math.abs(z - kz)) s = { x: kx + (x < kx ? -SIDEWALK : SIDEWALK), z, axis: 'z', dir: rand() < 0.5 ? -1 : 1 };
+      else s = { x, z: kz + (z < kz ? -SIDEWALK : SIDEWALK), axis: 'x', dir: rand() < 0.5 ? -1 : 1 };
+      if (Math.abs(s.x) > EDGE - 4 || Math.abs(s.z) > EDGE - 4) continue;
+      const d = Math.hypot(s.x - px, s.z - pz);
+      if (d >= min && d <= max && !blocked(s.x, s.z, px, pz)) return s;
+    }
+    return spot(px, pz, min);
   }
 
   function addPerson(i, friend) {
@@ -113,7 +130,28 @@ export function createPeople(scene, faces, names) {
           if (p.timer <= 0) respawn(p, px, pz);
           continue;
         }
-        if (p.state === 'flee') {
+        p.moving = true;
+        if (p.state === 'follow') {
+          // with you: walk to you, stop a couple of metres off, and catch up if you get far away or stall
+          let dx = px - p.x, dz = pz - p.z, d = Math.hypot(dx, dz);
+          p.fT = (p.fT || 0) + dt;
+          if (p.fT > 3) {
+            // walking but no closer in 3 s (stuck behind a building), or far behind: come round by another way
+            const stuck = p.fBestD !== undefined && d > p.fBestD - 1 && d > 2.5;
+            if (stuck || d > 30) {
+              const s = nearSpot(px, pz, 12, 22);
+              p.x = s.x; p.z = s.z;
+              dx = px - p.x; dz = pz - p.z; d = Math.hypot(dx, dz);
+            }
+            p.fBestD = d; p.fT = 0;
+          }
+          p.moving = d > 2.5;
+          if (p.moving) {
+            const sp = Math.min((d > 8 ? 6 : 3.4) * dt, d);
+            p.x += (dx / d) * sp; p.z += (dz / d) * sp;
+          }
+          p.root.rotation.y = Math.atan2(dx, dz);
+        } else if (p.state === 'flee') {
           // run directly away from the player; leave the map area after a while and come back elsewhere
           const dx = p.x - px, dz = p.z - pz, d = Math.hypot(dx, dz) || 1;
           const sp = FLEE * dt;
@@ -134,7 +172,7 @@ export function createPeople(scene, faces, names) {
         p.root.position.set(p.x, 0, p.z);
         // a little leg and arm swing while moving
         p.phase += dt * p.speed * 6;
-        const u = p.root.userData, s = Math.sin(p.phase) * 0.6;
+        const u = p.root.userData, s = Math.sin(p.phase) * 0.6 * (p.moving ? 1 : 0);
         u.legL.rotation.x = s; u.legR.rotation.x = -s;
         u.armL.rotation.x = -s * 0.7; u.armR.rotation.x = s * 0.7;
       }
@@ -143,7 +181,7 @@ export function createPeople(scene, faces, names) {
     witnesses(x, z, radius) {
       let n = 0;
       for (const p of list) {
-        if (!p.alive || p.state === 'flee') continue;
+        if (!p.alive || p.state === 'flee' || p.state === 'follow') continue;
         if (Math.hypot(p.x - x, p.z - z) <= radius) {
           p.state = 'flee'; p.timer = 12; n++;
         }
@@ -151,10 +189,11 @@ export function createPeople(scene, faces, names) {
       return n;
     },
     // a vehicle at (x, z) moving fast enough knocks down whoever it reaches. Returns the number killed.
-    runOver(x, z, r) {
+    runOver(x, z, r, spareFollowers = false) {
       let n = 0;
       for (const p of list) {
         if (!p.alive) continue;
+        if (p.state === 'follow' && spareFollowers) continue;   // other cars do not run down your friends
         if (Math.hypot(p.x - x, p.z - z) < r + 0.4) { p.alive = false; p.hp = 0; p.fall = 0; p.timer = 14; n++; }
       }
       return n;
@@ -187,6 +226,21 @@ export function createPeople(scene, faces, names) {
       }
       p.state = 'flee'; p.timer = 12;
       return false;
+    },
+    // a friend is called: they walk to you from 30 to 50 m away. False if they are down.
+    callFriend(idx, px, pz) {
+      const p = list.find((q) => q.friend && q.idx === idx);
+      if (!p || !p.alive) return false;
+      if (p.state !== 'follow') {
+        const s = nearSpot(px, pz, 30, 50);
+        p.x = s.x; p.z = s.z; p.axis = s.axis; p.dir = s.dir;
+        p.state = 'follow'; p.fBestD = undefined; p.fT = 0;
+      }
+      return true;
+    },
+    // you died: the friends with you go back to their own walks
+    dismissAll() {
+      for (const p of list) if (p.friend && p.state === 'follow') { p.state = 'walk'; p.timer = 10; }
     },
   };
 }

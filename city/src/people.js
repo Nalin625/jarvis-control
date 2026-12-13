@@ -311,6 +311,7 @@ export function createPeople(scene, faces, names) {
       build: { shoulder: 0.13 + rand() * 0.04, chest: 0.135 + rand() * 0.04, waist: 0.1 + rand() * 0.04,
         hip: 0.13 + rand() * 0.04, thigh: 0.06 + rand() * 0.02, arm: 0.04 + rand() * 0.01, depth: 0.6 + rand() * 0.15 } };
     const root = makeHuman(look, photo);
+    if (!friend) root.scale.setScalar(0.9 + rand() * 0.12);   // civilians are 1.63 to 1.85 m
     scene.add(root);
     const p = { root, friend, idx: i, name: friend ? names[i] : null, speed: friend ? WALK + 0.2 : WALK + rand() * 0.4, phase: rand() * 6 };
     place(p, spot(0, 0, 0));

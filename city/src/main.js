@@ -1,6 +1,7 @@
 // DOWNTOWN: an open city on foot and in cars. Walk, run, jump, shoot, steal cars, drive, and get chased by police.
 import * as THREE from 'three';
-import { buildWorld, buildSky, pushOut, rng, SPAWN, STEP, EDGE, solids, trees, HOSPITAL, HORIZON } from './world.js';
+import { buildWorld, buildSky, pushOut, rng, SPAWN, STEP, EDGE, solids, trees, HOSPITAL, HORIZON, LIGHT } from './world.js';
+import { createLighting, buildContactAO, tuneMaterials } from './lighting.js';
 import { createPeople, makeHuman } from './people.js';
 import { makeCar, sync, drive, bumpCars, driveTraffic, policeThink, spawnPolice } from './vehicles.js';
 import { input, take, takeLook, bindButtons, bindStick, bindLook } from './input.js';
@@ -31,18 +32,10 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(HORIZON, 170, 420);
+scene.fog = new THREE.Fog(HORIZON, 240, 780);
 // reflections for the glass, metal and paint: a studio room map, used only for light
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
-scene.add(new THREE.HemisphereLight(0xdbefff, 0x5b5f55, 0.8));
-const sun = new THREE.DirectionalLight(0xfff0d8, 2.2);
-sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 320 });
-sun.shadow.bias = -0.0008;
-sun.shadow.normalBias = 0.04;
-scene.add(sun, sun.target);
 function resize() {
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -52,12 +45,16 @@ window.addEventListener('resize', resize);
 resize();
 
 // ---- the city, its people and its cars ----------------------------------------------------------
-buildWorld(scene);
+const world = buildWorld(scene);
 const sky = buildSky(scene);
+const L = createLighting(scene, renderer, sky, LIGHT);   // the sun, the sky colours, the day and night cycle
+tuneMaterials(scene);                                    // how much each material reflects (before people and cars)
+buildContactAO(scene, solids);                           // soft shade along the foot of the buildings
 const people = createPeople(scene, FACES, NAMES);
 // your own body: your photo on the head, hidden while you drive
 const PLAYER_SKIN = 0xe0ac69;
 const playerBody = makeHuman({ shirt: 0x2d6cdf, pants: 0x2c3e50, skin: PLAYER_SKIN, hair: 0x1b1b1b, curly: false, long: false, sleeve: 'long' }, FACES[0] || null);
+playerBody.scale.setScalar(1.70 / 1.81);   // 5 ft 7 in: the body is 1.81 m as built
 scene.add(playerBody);
 const cars = [];
 const rand = rng(4242);
@@ -80,7 +77,7 @@ for (let i = 0; i < 8; i++) {                        // traffic in both directio
 }
 
 // ---- state -----------------------------------------------------------------------------------------
-const P = { x: SPAWN.x, z: SPAWN.z, h: 0, y: 0, vy: 0, hp: 100, ammo: MAG, reload: 0, fireCd: 0,
+const P = { x: world.start.x, z: world.start.z, h: 0, y: 0, vy: 0, hp: 100, ammo: MAG, reload: 0, fireCd: 0,
   inCar: null, dead: 0, lastHurt: -99, kills: 0, camYaw: 0 };
 const cam = { yaw: 0, pitch: 0.35 };
 let running = false, T = 0, stars = 0, lastCrime = -99, lastWitness = -99, feedTimer = 0;
@@ -201,6 +198,7 @@ function getOut() {
 
 // ---- one step of the game ---------------------------------------------------------------------
 function step(dt) {
+  L.tick(dt);                 // the clock moves on: sun, sky and lamps follow it
   T += dt;
   if (take('phone')) phone.toggle();
   const i = input();
@@ -320,8 +318,7 @@ function placeCamera() {
   camera.position.set(tx - fx * dist * cp, ty + dist * sp + 0.8, tz - fz * dist * cp);
   camera.lookAt(tx, ty + 0.4, tz);
   // the sun and the sky follow you, so shadows stay around you
-  sun.position.set(P.x + 50, 90, P.z + 60);
-  sun.target.position.set(P.x, 0, P.z);
+  L.follow(P.x, P.z);
   sky.position.copy(camera.position);
   P.camYaw = cam.yaw;
 }
@@ -407,7 +404,9 @@ window.city = {
     };
   },
   debug: {
-    P, cam, cars, people, trees,
+    P, cam, cars, people, trees, renderer, lighting: L,
+    setHour(h) { L.setHour(h); },
+    signs: world.signs,
     setStars(n) { stars = n; lastCrime = T; },
     clearPolice() { for (const c of cars) if (c.kind === 'police') c.expire = 0.01; },
     teleport(x, z, h) { if (P.inCar) { P.inCar.x = x; P.inCar.z = z; if (h !== undefined) P.inCar.h = h; } else { P.x = x; P.z = z; if (h !== undefined) P.h = h; } },

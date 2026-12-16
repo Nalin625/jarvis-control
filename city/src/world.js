@@ -4,8 +4,9 @@
 import * as THREE from 'three';
 import { buildLayout, groundY, HOSPITAL, SPAWN, SOCIETY_START, INSET } from './layout.js';
 import { buildRoadNetwork } from './roadnet.js';
+import { buildGroundWear, buildStreetClutter, buildRooftopClutter } from './detail.js';
 import { makeArchMaterials, buildType } from './architecture.js';
-import { makeFacadeStyles, facadeBox, FLOOR } from './facade.js';
+import { makeFacadeStyles, facadeBox, FLOOR, makeWalls } from './facade.js';
 import { buildSociety } from './society.js';
 
 export const STEP = 60;                  // the old grid spacing (the centre and the society still use it)
@@ -160,13 +161,20 @@ export function buildWorld(scene) {
   const trim2 = new THREE.MeshStandardMaterial({ color: 0x8a7f73, roughness: 0.8 });
   const marble = new THREE.MeshStandardMaterial({ color: 0xe9e4da, roughness: 0.35 });
   const colMat = new THREE.MeshStandardMaterial({ color: 0xf1ead8, roughness: 0.6 });
-  const balGeo = new THREE.BoxGeometry(2.2, 0.22, 1.1);
-  const balMat = new THREE.MeshStandardMaterial({ color: 0xf3ead6, roughness: 0.7 });
+  // the railing panels: white balusters and rails on a transparent picture, tinted per panel
+  const railCanvas = document.createElement('canvas'); railCanvas.width = 256; railCanvas.height = 128;
+  const rg = railCanvas.getContext('2d');
+  rg.fillStyle = '#ffffff';
+  rg.fillRect(0, 6, 256, 14); rg.fillRect(0, 106, 256, 14);          // top and bottom rails
+  for (let x = 4; x < 256; x += 16) rg.fillRect(x, 20, 5, 86);        // the balusters
+  const railTexture = new THREE.CanvasTexture(railCanvas); railTexture.colorSpace = THREE.SRGBColorSpace;
+  const railMat = new THREE.MeshStandardMaterial({ map: railTexture, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.6 });
   const roofMat = new THREE.MeshStandardMaterial({ color: 0xa0583a, roughness: 0.7 });
 
   // the ground, the roads and what goes with them
   buildTerrain(scene, L, ground);
   const net = buildRoadNetwork(scene, L, { asphalt: road, kerb: kerbMat, paint, zebra: zebraMat });
+  buildGroundWear(scene, L);                       // grime at the kerbs, repair patches, paving slabs (detail.js)
 
   // street lamps at the junctions: a pole and a lamp head, one instanced mesh each
   const lampPts = net.lampSpots.filter(([x, z]) => L.inside(x, z, 0));
@@ -183,6 +191,29 @@ export function buildWorld(scene) {
   });
   poles.castShadow = true; heads.castShadow = true;
   scene.add(poles, heads);
+
+  // a warm pool of light on the pavement under each lamp, fading in at dusk (its opacity is set in lighting.js)
+  const poolCanvas = document.createElement('canvas');
+  poolCanvas.width = poolCanvas.height = 128;
+  const pg = poolCanvas.getContext('2d');
+  const grad = pg.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(255,214,150,1)');
+  grad.addColorStop(0.5, 'rgba(255,200,120,0.35)');
+  grad.addColorStop(1, 'rgba(255,200,120,0)');
+  pg.fillStyle = grad;
+  pg.fillRect(0, 0, 128, 128);
+  const poolTex = new THREE.CanvasTexture(poolCanvas);
+  poolTex.colorSpace = THREE.SRGBColorSpace;
+  const poolMat = new THREE.MeshBasicMaterial({ map: poolTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 });
+  LIGHT.poolMat = poolMat;
+  const poolGeo = new THREE.PlaneGeometry(1, 1);
+  poolGeo.rotateX(-Math.PI / 2);
+  const pools = new THREE.InstancedMesh(poolGeo, poolMat, Math.max(1, lampPts.length));
+  lampPts.forEach(([x, z], n) => {
+    m4.compose(new THREE.Vector3(x, groundY(x, z) + 0.07, z), new THREE.Quaternion(), new THREE.Vector3(14, 1, 14));
+    pools.setMatrixAt(n, m4);
+  });
+  scene.add(pools);
 
   // The Prateek Grand City society (the Grand Begonia master plan) is built by society.js: its towers, gardens, gate,
   // boundary wall and walk-in clubhouse. Its own streets are in its footprint, and the lots of the city skip it.
@@ -207,7 +238,9 @@ export function buildWorld(scene) {
   // Temples: a plinth, eight pillars round a solid hall, a white dome and a saffron flag on a pole
   const saffron = new THREE.MeshStandardMaterial({ color: 0xff7a1a, roughness: 0.8, side: THREE.DoubleSide });
   const decor = { tanks: [], acs: [], signs: [], stalls: [] };
-  const balList = [], shops = [], bandList = [], cornList = [];
+  const roofs = [];   // the flat roofs, for the rooftop clutter (detail.js)
+  const shops = [], bandList = [], cornList = [];
+  const detailBoxes = [], railList = [];   // balcony, pilaster and drainpipe boxes; railing panels (see faceBox and balcony)
   // a strip round a lot's four walls at height y (its centre): it sticks out 'depth' from the wall and is 'size' high
   const stripRound = (lot, y, size, depth, list) => {
     for (const v of [-lot.hv, lot.hv]) {
@@ -225,14 +258,52 @@ export function buildWorld(scene) {
     const w = W(lot, u, v);
     roofList.push([w.x, y, w.z, turn, sx, sy, sz, colour]);
   };
+  // Apartment detail, all of it visual: balconies (a slab, two side screens, two corbels and a railing panel), pilasters at the
+  // corners of each body, and drainpipes. Boxes go to detailBoxes as [x, y, z, turn, sx, sy, sz, colour]; railing panels to
+  // railList as [x, y, z, turn, len, hgt, colour]. They draw from detailRnd, never rand(), so the city's own draws stay the same.
+  const FACE = {
+    front: (lot, s, t) => W(lot, s, -lot.hv - t),
+    back: (lot, s, t) => W(lot, s, lot.hv + t),
+    left: (lot, s, t) => W(lot, -lot.hu - t, s),
+    right: (lot, s, t) => W(lot, lot.hu + t, s),
+  };
+  // a box on one face of a lot: 'len' along the face, 'thk' out from the wall, 'hgt' high, centred at height y
+  const faceBox = (lot, face, s, t, y, len, hgt, thk, colour) => {
+    const w = FACE[face](lot, s, t);
+    const alongU = face === 'front' || face === 'back';
+    detailBoxes.push([w.x, y, w.z, alongU ? -lot.a : Math.PI / 2 - lot.a, len, hgt, thk, colour]);
+  };
+  const BALCONY_SLAB = [0xb4ad9e, 0xa59f91, 0xc4bdad], BALCONY_RAIL = [0x3b4248, 0x2f353b, 0x3b4248];
+  // one balcony, its floor line at height y: a slab that sticks out d from the wall, with a railing on its outer edge
+  const balcony = (lot, face, s, y, bw, d, rnd) => {
+    const slab = BALCONY_SLAB[Math.floor(rnd() * BALCONY_SLAB.length)];
+    const rail = BALCONY_RAIL[Math.floor(rnd() * BALCONY_RAIL.length)];
+    faceBox(lot, face, s, d / 2, y, bw, 0.2, d, slab);                                   // the slab
+    faceBox(lot, face, s - bw / 2 + 0.05, d / 2, y + 0.55, 0.1, 0.9, d, slab);          // the side screens
+    faceBox(lot, face, s + bw / 2 - 0.05, d / 2, y + 0.55, 0.1, 0.9, d, slab);
+    faceBox(lot, face, s - bw * 0.3, d * 0.35, y - 0.21, 0.22, 0.22, d * 0.7, slab);   // two corbels under it
+    faceBox(lot, face, s + bw * 0.3, d * 0.35, y - 0.21, 0.22, 0.22, d * 0.7, slab);
+    // the shadow of the balcony on the wall above it
+    walls.shadeFace(lot, face, s - bw / 2, s + bw / 2, y - lot.base + 0.1, y - lot.base + 0.9, 0.4, 0);
+    const w = FACE[face](lot, s, d - 0.04);
+    const alongU = face === 'front' || face === 'back';
+    railList.push([w.x, y + 0.55, w.z, alongU ? -lot.a : Math.PI / 2 - lot.a, bw, 0.9, rail]);
+  };
+  // a pilaster at each corner of a body, from height y0 to y1: it stands half out from the corner
+  const pilasters = (body, y0, y1, colour) => {
+    for (const su of [-1, 1]) for (const sv of [-1, 1]) {
+      const w = W(body, su * body.hu, sv * body.hv);
+      detailBoxes.push([w.x, (y0 + y1) / 2, w.z, -body.a, 0.8, y1 - y0, 0.8, colour]);
+    }
+  };
   // the roofs of apartments and old buildings: a plastered bay on the street face of some apartments; then either a tiled
   // gable roof, or a flat roof with a parapet, a stair tower and, on tall apartments, a crown. rnd is facadeRnd, so the
   // city's shared rand() draws are unchanged.
-  const roofDetails = (G, lot, type, h, rnd) => {
+  const roofDetails = (G, lot, type, h, rnd, noBay = false) => {
     const { hu, hv } = lot, top = lot.base + h;
     if (type === 'apartment' && rnd() < 0.3) {
       const u = (rnd() * 2 - 1) * (hu - 3.2);
-      facadeBox(G, u - 2, u + 2, -hv - 1.2, -hv, 0, h - 0.5, archMats.styles.plaster, 0xffffff, 0.85);
+      if (!noBay) facadeBox(G, u - 2, u + 2, -hv - 1.2, -hv, 0, h - 0.5, archMats.styles.barePlaster, 0xffffff, 0.85);
     }
     if (rnd() < (type === 'old' ? 0.4 : 0.35)) {
       gableList.push([lot.wx, top, lot.wz, -lot.a - Math.PI / 2, 2 * hv, Math.min(4, hv * 0.5), 2 * hu]);
@@ -302,8 +373,11 @@ export function buildWorld(scene) {
 
   const archMats = makeArchMaterials(facade);
   archMats.styles = makeFacadeStyles();
+  const walls = makeWalls(archMats.styles, groundY);
+  archMats.walls = walls;
   const archRnd = rng(5150);
   const facadeRnd = rng(7331);
+  const detailRnd = rng(4417);     // balconies, pilasters and setbacks draw from this, never from rand()
   // each lot's centre in the world, then its base: the lowest ground under its corners (the building sits on that)
   for (const lot of L.lots) {
     const cs = Math.cos(lot.a), sn = Math.sin(lot.a);
@@ -355,6 +429,10 @@ export function buildWorld(scene) {
       : 8 + Math.floor(rand() * 9) * 4;
     const G = newGroup(lot);
     const front = [0, -1];   // every lot faces its street on the v-minimum side
+    // a tall apartment may have its top floors set back: the body below is full size, the top is inset 2.2 m on every side
+    const setback = type === 'apartment' && h >= 24 && hu > 5 && hv > 5 && detailRnd() < 0.5;
+    const hLow = setback ? FLOOR * Math.floor((h - 2 * FLOOR) / FLOOR) : h;   // the setback is on a floor line
+    const upper = setback ? { ...lot, hu: hu - 2.2, hv: hv - 2.2 } : lot;
     const big = type !== 'house' && type !== 'apartment';
     if (big) {
       buildType(G, archMats, type, { x0: -hu, x1: hu, z0: -hv, z1: hv, h, front }, archRnd);
@@ -364,11 +442,15 @@ export function buildWorld(scene) {
       // a real wall, with its window recesses painted in (facade.js). The rand() draw is the same as before.
       const tint = WALL_COLOURS[Math.floor(rand() * WALL_COLOURS.length)];
       const brick = facadeRnd() < 0.4;
-      facadeBox(G, -hu, hu, -hv, hv, 0, h, brick ? archMats.styles.brick : archMats.styles.plaster,
-        brick ? BRICK_TINTS[Math.floor(facadeRnd() * BRICK_TINTS.length)] : tint, 0.85);
+      const wallColour = brick ? BRICK_TINTS[Math.floor(facadeRnd() * BRICK_TINTS.length)] : tint;
+      // the walls, with real window recesses cut into them (facade.js); the windows draw from detailRnd
+      // the windows sit on the same bay grid as the balconies (the same counts and spacing)
+      const wOpt = { nU: Math.max(1, Math.floor(2 * hu / 4)), nV: Math.max(1, Math.floor(2 * hv / 4)) };
+      walls.body(lot, hu, hv, 0, hLow, brick ? 'brick' : 'plaster', wallColour, detailRnd, wOpt);
+      if (setback) walls.body(lot, upper.hu, upper.hv, hLow, h, brick ? 'brick' : 'plaster', wallColour, detailRnd, wOpt);
       if (type === 'apartment') {
-        stripRound(lot, lot.base + h - 0.45, 0.9, 0.36, cornList);                                          // a cornice at the roof
-        for (let f = 1; f * FLOOR < h - 1; f++) stripRound(lot, lot.base + f * FLOOR, 0.22, 0.3, bandList);   // a ledge at each floor
+        stripRound(upper, lot.base + h - 0.45, 0.9, 0.36, cornList);                                          // a cornice at the roof
+        for (let f = 1; f * FLOOR < h - 1; f++) stripRound(f * FLOOR > hLow ? upper : lot, lot.base + f * FLOOR, 0.22, 0.3, bandList);   // a ledge at each floor
       }
       if (type === 'house') {
         // a sloped roof of red tiles, its ridge along the length of the house
@@ -382,24 +464,34 @@ export function buildWorld(scene) {
     solidL(lot, -hu, hu, -hv, hv, lot.base + h);
 
     if (type === 'apartment') {
-      // balconies on every face, a few per floor
+      // pilasters at the corners, and on some a drainpipe down the street face
+      const trim = [0xe4dccb, 0xd9d4c8, 0xf0ead8][Math.floor(detailRnd() * 3)];
+      pilasters(lot, lot.base, lot.base + (setback ? hLow : h), trim);
+      if (setback) pilasters(upper, lot.base + hLow, lot.base + h, trim);
+      if (detailRnd() < 0.4) {
+        const pipeTop = setback ? hLow : h, sgn = detailRnd() < 0.5 ? -1 : 1;
+        faceBox(lot, 'front', sgn * (hu - 1), 0.12, lot.base + pipeTop / 2, 0.14, pipeTop, 0.14, 0x9aa0a4);
+      }
+      // balconies: a few per floor, on the street and back faces or on the side faces (rand() decides, as before);
+      // above a setback they sit on the inset top
       const bays = Math.max(1, Math.floor(2 * hu / 4)), zb = Math.max(1, Math.floor(2 * hv / 4));
-      for (let f = 1; f * 3.2 < h - 1; f++) {
-        const y = lot.base + f * 3.2 + 0.2;
+      for (let f = 1; f * FLOOR < h - 1; f++) {
+        const y = lot.base + f * FLOOR, body = setback && f * FLOOR > hLow ? upper : lot;
         for (let k = 0; k < bays; k++) if (rand() < 0.3) {
-          const u = -hu + (k + 0.5) * 2 * hu / bays;
-          for (const v of [-hv - 0.55, hv + 0.55]) { const w = W(lot, u, v); balList.push([w.x, y, w.z, -lot.a]); }
+          const s = -body.hu + (k + 0.5) * 2 * body.hu / bays, bw = Math.min(3.2, 2 * body.hu / bays - 0.8);
+          if (bw >= 1.6) { balcony(body, 'front', s, y, bw, 1.3, detailRnd); balcony(body, 'back', s, y, bw, 1.3, detailRnd); }
         }
         for (let k = 0; k < zb; k++) if (rand() < 0.3) {
-          const v = -hv + (k + 0.5) * 2 * hv / zb;
-          for (const u of [-hu - 0.55, hu + 0.55]) { const w = W(lot, u, v); balList.push([w.x, y, w.z, Math.PI / 2 - lot.a]); }
+          const s = -body.hv + (k + 0.5) * 2 * body.hv / zb, bw = Math.min(3.2, 2 * body.hv / zb - 0.8);
+          if (bw >= 1.6) { balcony(body, 'left', s, y, bw, 1.3, detailRnd); balcony(body, 'right', s, y, bw, 1.3, detailRnd); }
         }
       }
       // a shophouse: a glass shopfront on the street side, with a coloured awning above it
       if (rand() < 0.6) shops.push({ lot, u: 0, w: Math.min(12, 2 * hu - 2), c: Math.floor(rand() * AWNING.length), base: lot.base });
     }
 
-    if (type === 'apartment' || type === 'old') roofDetails(G, lot, type, h, facadeRnd);
+    if (type === 'apartment' || type === 'old') roofDetails(G, upper, type, h, facadeRnd, setback);
+    if (type !== 'house') roofs.push({ lot: setback ? upper : lot, y: lot.base + h });   // a sloped house roof stays bare
     // a roof water tank (blue or black), window air conditioners, a shop sign on the street side, a chai stall
     if (rand() < 0.6) {
       const w = W(lot, -hu + 2 + rand() * (2 * hu - 4), -hv + 2 + rand() * (2 * hv - 4));
@@ -446,14 +538,34 @@ export function buildWorld(scene) {
   shopGlassMesh.castShadow = true; awnMesh.castShadow = true;
   scene.add(shopGlassMesh, awnMesh);
 
-  // balconies, as one instanced mesh
-  const balInst = new THREE.InstancedMesh(balGeo, balMat, Math.max(1, balList.length));
-  balList.forEach(([x, y, z, turn], n) => {
-    q.setFromAxisAngle(up, turn);
-    m4.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(1, 1, 1));
-    balInst.setMatrixAt(n, m4);
-  });
-  balInst.castShadow = true; scene.add(balInst);
+  walls.build(scene);
+  LIGHT.windowMat = walls.litMat;                  // the lit windows glow at night (lighting.js)
+  buildStreetClutter(scene, L, shops);             // bins, hoardings, rolled-down shutters (detail.js)
+  buildRooftopClutter(scene, roofs);               // dishes, antennas, heaters, tanks, railings (detail.js)
+
+  // the balcony parts, pilasters and drainpipes as one instanced mesh, and the railing panels as another
+  if (detailBoxes.length) {
+    const inst = new THREE.InstancedMesh(box, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }), detailBoxes.length);
+    detailBoxes.forEach(([x, y, z, turn, sx, sy, sz, colour], n) => {
+      q.setFromAxisAngle(up, turn);
+      m4.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(sx, sy, sz));
+      inst.setMatrixAt(n, m4);
+      inst.setColorAt(n, new THREE.Color(colour));
+    });
+    inst.castShadow = true; inst.receiveShadow = true;
+    scene.add(inst);
+  }
+  if (railList.length) {
+    const inst = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), railMat, railList.length);
+    railList.forEach(([x, y, z, turn, len, hgt, colour], n) => {
+      q.setFromAxisAngle(up, turn);
+      m4.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(len, hgt, 1));
+      inst.setMatrixAt(n, m4);
+      inst.setColorAt(n, new THREE.Color(colour));
+    });
+    inst.receiveShadow = true;
+    scene.add(inst);
+  }
 
   // ledges and cornices, as instanced boxes that stick out from the walls (no collisions: they are part of the wall)
   const addStrips = (list, mat) => {
@@ -519,6 +631,9 @@ export function buildWorld(scene) {
       }
     });
   };
+  // tree variety: each tree gets its own size and leaf tint, from a random source of its own
+  const tv = rng(5577);
+  const TINTS = [[1, 1, 1], [0.9, 1.08, 0.82], [0.78, 0.95, 0.8], [1.06, 1.0, 0.8], [0.95, 0.86, 0.72], [0.84, 1.0, 0.9]];
   const qBlob = new THREE.Quaternion(), eBlob = new THREE.Euler(), oneBlob = new THREE.Vector3(1, 1, 1);
   const SEED = { neem: 11, cone: 22, umbrella: 33 };
   for (const kind of ['neem', 'cone', 'umbrella']) {
@@ -531,15 +646,20 @@ export function buildWorld(scene) {
     let n = 0;
     list.forEach(([tx, tz], t) => {
       const ty = groundY(tx, tz);
-      mz.compose(new THREE.Vector3(tx, ty + P.trunk / 2, tz), new THREE.Quaternion(), new THREE.Vector3(1, P.trunk, 1));
+      // this tree's size and leaf tint, from its own random source (the shared rand() draws below are unchanged)
+      const sc = 0.78 + tv() * 0.5, tn = TINTS[Math.floor(tv() * TINTS.length)];
+      const sz = new THREE.Vector3(sc, sc, sc), tc = new THREE.Color(tn[0], tn[1], tn[2]);
+      mz.compose(new THREE.Vector3(tx, ty + P.trunk * sc / 2, tz), new THREE.Quaternion(), new THREE.Vector3(1, P.trunk * sc, 1));
       trunkM.setMatrixAt(t, mz);
       for (let k = 0; k < P.blobs; k++) {
         const th = Math.acos(2 * rand() - 1), ph = 2 * Math.PI * rand(), f = 0.45 + 0.5 * rand();
         eBlob.set(rand() * 0.4 - 0.2, rand() * Math.PI * 2, rand() * 0.4 - 0.2);
         mz.compose(
-          new THREE.Vector3(tx + P.r[0] * f * Math.sin(th) * Math.cos(ph), ty + P.crown + P.r[1] * f * Math.cos(th), tz + P.r[2] * f * Math.sin(th) * Math.sin(ph)),
-          qBlob.setFromEuler(eBlob), oneBlob);
-        blobM.setMatrixAt(n++, mz);
+          new THREE.Vector3(tx + P.r[0] * f * sc * Math.sin(th) * Math.cos(ph), ty + P.crown * sc + P.r[1] * f * sc * Math.cos(th), tz + P.r[2] * f * sc * Math.sin(th) * Math.sin(ph)),
+          qBlob.setFromEuler(eBlob), sz);
+        blobM.setMatrixAt(n, mz);
+        blobM.setColorAt(n, tc);
+        n++;
       }
     });
     trunkM.castShadow = true; scene.add(trunkM);

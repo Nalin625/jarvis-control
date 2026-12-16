@@ -5,6 +5,17 @@
 import * as THREE from 'three';
 import { facadeBox } from './facade.js';
 
+// The walls of a building drawn by its group, with real windows (facade.js). The group's frame is the lot's.
+// Without the walls it falls back to a plain painted box.
+function wallsIn(M, G, x0, x1, z0, z1, h, kind, tint, fallbackStyle, roughness) {
+  if (!M.walls) return facadeBox(G, x0, x1, z0, z1, 0, h, fallbackStyle, tint, roughness);
+  M.walls.body(lotOf(G), (x1 - x0) / 2, (z1 - z0) / 2, 0, h, kind, tint);
+}
+// a group's frame as the lot it stands for (its base, its centre and its turn)
+function lotOf(G) {
+  return { wx: G.position.x, base: G.position.y, wz: G.position.z, a: -G.rotation.y };
+}
+
 const BOX = new THREE.BoxGeometry(1, 1, 1);
 
 function canvasTex(c, rx = 1, ry = 1) {
@@ -230,6 +241,8 @@ export function buildOffice(scene, M, b, rnd) {
   const { x0, x1, z0, z1, h } = b, w = x1 - x0, d = z1 - z0;
   const tint = OFFICE_TINTS[Math.abs(Math.round(x0 * 7 + z0 * 13)) % OFFICE_TINTS.length];
   facadeBox(scene, x0, x1, z0, z1, 0, h, M.styles.curtain, tint, 0.2, 0.35);
+  // the real mullions and floor fins of the curtain wall, out from the glass
+  if (M.walls) M.walls.frame(lotOf(scene), (x1 - x0) / 2, (z1 - z0) / 2, 0, h);
   let top = h;
   if (h >= 30) {
     box(scene, x0 + 3, x1 - 3, z0 + 3, z1 - 3, h, h + 5, M.steel);           // the setback crown
@@ -245,7 +258,7 @@ export function buildOffice(scene, M, b, rnd) {
 // A hotel: a cream plaster front with the window pattern, a porch with columns, and a lit sign on the roof.
 export function buildHotel(scene, M, b, rnd) {
   const { x0, x1, z0, z1, h } = b, w = x1 - x0, d = z1 - z0;
-  facadeBox(scene, x0, x1, z0, z1, 0, h, M.styles.plaster, 0xf1ebe0, 0.85);
+  wallsIn(M, scene, x0, x1, z0, z1, h, 'plaster', 0xf1ebe0, M.styles.plaster, 0.85);
   roofEdge(scene, M, { x0, x1, z0, z1, h }, rnd);
   const F = faceOf(b);
   if (F) {
@@ -280,7 +293,7 @@ export function buildIndustrial(scene, M, b, rnd) {
 // A shopping centre: a low concrete block with a long glass frontage, a deep canopy, pilasters and a coloured sign band.
 export function buildShopping(scene, M, b, rnd) {
   const { x0, x1, z0, z1, h } = b, w = x1 - x0;
-  facadeBox(scene, x0, x1, z0, z1, 0, h, M.styles.commercial, 0xffffff, 0.7);
+  wallsIn(M, scene, x0, x1, z0, z1, h, 'commercial', 0xffffff, M.styles.commercial, 0.7);
   roofEdge(scene, M, { x0, x1, z0, z1, h }, rnd);
   const F = faceOf(b);
   if (!F) return;
@@ -295,7 +308,7 @@ export function buildShopping(scene, M, b, rnd) {
 // the side. Its windows and walls are the weathered ones.
 export function buildOld(scene, M, b, rnd) {
   const { x0, x1, z0, z1, h } = b, w = x1 - x0, d = z1 - z0;
-  facadeBox(scene, x0, x1, z0, z1, 0, h, M.styles.colonial, 0xffffff, 0.95);
+  wallsIn(M, scene, x0, x1, z0, z1, h, 'colonial', 0xffffff, M.styles.colonial, 0.95);
   box(scene, x0, x1, z0, z0 + 0.4, h, h + 0.8, M.parapet);             // a parapet on the front only, partly broken
   if (rnd() < 0.6) box(scene, x0 + w * 0.5, x1, z1 - 0.4, z1, h, h + 0.8, M.parapet);
   for (let y = 3.2; y < h - 0.5; y += 3.2) {                           // fire escape platforms on the side

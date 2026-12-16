@@ -53,6 +53,8 @@ export function createLighting(scene, renderer, sky, LIGHT) {
     sky.setLight({ dir, day, warm, sunColor: sun.color, fogColor: scene.fog ? scene.fog.color : null });   // the sky follows the hour
     if (LIGHT.lampMat) LIGHT.lampMat.emissiveIntensity = 0.4 + (1 - day) * 2.6;      // the street lamps come on at dusk
     if (LIGHT.shopGlowMat) LIGHT.shopGlowMat.emissiveIntensity = (1 - day) * 0.9;     // the shop windows light up at night
+    if (LIGHT.windowMat) LIGHT.windowMat.emissiveIntensity = (1 - day) * 1.3;        // the lit windows of the flats and offices
+    if (LIGHT.poolMat) LIGHT.poolMat.opacity = (1 - day) * 0.6;                       // the warm pools under the street lamps
     renderer.toneMappingExposure = 1.05 + (1 - day) * 0.12;
   };
   apply();

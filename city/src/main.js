@@ -35,7 +35,7 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(HORIZON, 240, 780);
+scene.fog = new THREE.Fog(HORIZON, 190, 680);   // a closer haze, so the far blocks melt into the horizon
 // reflections for the glass, metal and paint: a studio room map, used only for light
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);

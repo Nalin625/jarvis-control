@@ -1,5 +1,6 @@
 // The minimap: the area around the player, turned so the way the camera faces is up.
-import { solids, STEP, EDGE, HOSPITAL } from './world.js';
+// It draws the road network from layout.js (the roads and the avenues), the buildings, the cars and the people.
+import { solids, WORLD, HOSPITAL } from './world.js';
 
 const RANGE = 70;   // metres from the centre of the map to its edge
 
@@ -19,25 +20,38 @@ export function makeMinimap(canvas) {
     const r = [-Math.cos(P.camYaw), Math.sin(P.camYaw)];
     ctx.setTransform(S * r[0], -S * f[0], S * r[1], -S * f[1], R, R);
     ctx.translate(-P.x, -P.z);
+    const reach = RANGE + 12;
 
-    // roads
-    ctx.fillStyle = '#3b3f45';
-    for (let k = -5; k <= 5; k++) {
-      const c = k * STEP;
-      ctx.fillRect(c - 6, -EDGE, 12, EDGE * 2);
-      ctx.fillRect(-EDGE, c - 6, EDGE * 2, 12);
-    }
-    ctx.strokeStyle = '#f2d24a'; ctx.lineWidth = 0.4;
-    for (let k = -5; k <= 5; k++) {
-      ctx.beginPath(); ctx.moveTo(k * STEP, -EDGE); ctx.lineTo(k * STEP, EDGE); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(-EDGE, k * STEP); ctx.lineTo(EDGE, k * STEP); ctx.stroke();
+    // roads: each piece is a polyline, drawn as a wide stroke (streets and avenues), with a yellow centre on avenues
+    const L = WORLD.L;
+    ctx.lineCap = 'butt'; ctx.lineJoin = 'round';
+    for (const pass of ['road', 'centre']) {
+      for (const pc of L.pieces) {
+        const q = pc.pts[0];
+        if (Math.abs(q.x - P.x) > reach + pc.len && Math.abs(q.z - P.z) > reach + pc.len) continue;
+        if (pass === 'road') { ctx.strokeStyle = '#3b3f45'; ctx.lineWidth = pc.w; }
+        else { if (pc.cls !== 'avenue') continue; ctx.strokeStyle = '#f2d24a'; ctx.lineWidth = 0.35; }
+        ctx.beginPath();
+        ctx.moveTo(pc.pts[0].x, pc.pts[0].z);
+        for (let i = 1; i < pc.pts.length; i++) ctx.lineTo(pc.pts[i].x, pc.pts[i].z);
+        ctx.stroke();
+      }
     }
 
-    // buildings, and the hospital in white
+    // buildings, and the hospital in white. Rotated lots are drawn turned to their street grid.
     for (const b of solids) {
-      if (Math.abs(b.x0 - P.x) > 110 || Math.abs(b.z0 - P.z) > 110) continue;
-      ctx.fillStyle = b.h === HOSPITAL.h ? '#f4f4f4' : '#7b838c';
-      ctx.fillRect(b.x0, b.z0, b.x1 - b.x0, b.z1 - b.z0);
+      if (b.a === undefined) {
+        if (Math.abs(b.x0 - P.x) > reach + 30 || Math.abs(b.z0 - P.z) > reach + 30) continue;
+        ctx.fillStyle = b.h === HOSPITAL.h ? '#f4f4f4' : '#7b838c';
+        ctx.fillRect(b.x0, b.z0, b.x1 - b.x0, b.z1 - b.z0);
+      } else {
+        if (Math.abs(b.cx - P.x) > reach + 30 || Math.abs(b.cz - P.z) > reach + 30) continue;
+        ctx.save();
+        ctx.translate(b.cx, b.cz); ctx.rotate(b.a);
+        ctx.fillStyle = b.h === HOSPITAL.h ? '#f4f4f4' : '#7b838c';
+        ctx.fillRect(-b.hu, -b.hv, b.hu * 2, b.hv * 2);
+        ctx.restore();
+      }
     }
 
     // cars: yours in green, police in red, other cars in grey

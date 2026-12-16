@@ -1,9 +1,12 @@
 // DOWNTOWN: an open city on foot and in cars. Walk, run, jump, shoot, steal cars, drive, and get chased by police.
 import * as THREE from 'three';
-import { buildWorld, buildSky, pushOut, rng, SPAWN, STEP, EDGE, solids, trees, HOSPITAL, HORIZON, LIGHT } from './world.js';
+import { buildWorld, pushOut, rng, SPAWN, STEP, EDGE, solids, trees, HOSPITAL, HORIZON, LIGHT } from './world.js';
 import { createLighting, buildContactAO, tuneMaterials } from './lighting.js';
 import { createPeople, makeHuman } from './people.js';
-import { makeCar, sync, drive, bumpCars, driveTraffic, policeThink, spawnPolice } from './vehicles.js';
+import { makeCar, sync, drive, bumpCars, driveTraffic, policeStep, spawnPolice, spawnTraffic, spawnParked, inSolid } from './vehicles.js';
+import { groundY } from './layout.js';
+import { buildSkyline } from './skyline.js';
+import { createSky } from './sky.js';
 import { input, take, takeLook, bindButtons, bindStick, bindLook } from './input.js';
 import { makeMinimap } from './hud.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -36,6 +39,7 @@ scene.fog = new THREE.Fog(HORIZON, 240, 780);
 // reflections for the glass, metal and paint: a studio room map, used only for light
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
+camera.layers.enable(1);                              // the sky is on layer 1 (see sky.js)
 function resize() {
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -46,8 +50,10 @@ resize();
 
 // ---- the city, its people and its cars ----------------------------------------------------------
 const world = buildWorld(scene);
-const sky = buildSky(scene);
-const L = createLighting(scene, renderer, sky, LIGHT);   // the sun, the sky colours, the day and night cycle
+const skyDome = createSky(scene);
+const sky = skyDome.mesh;                             // the dome follows the camera (see placeCamera)
+buildSkyline(scene);                                    // the distant towers beyond the city's edge
+const L = createLighting(scene, renderer, skyDome, LIGHT);   // the sun, the sky colours, the day and night cycle
 tuneMaterials(scene);                                    // how much each material reflects (before people and cars)
 buildContactAO(scene, solids);                           // soft shade along the foot of the buildings
 const people = createPeople(scene, FACES, NAMES);
@@ -58,23 +64,8 @@ playerBody.scale.setScalar(1.70 / 1.81);   // 5 ft 7 in: the body is 1.81 m as b
 scene.add(playerBody);
 const cars = [];
 const rand = rng(4242);
-const pick = (a) => a[Math.floor(rand() * a.length)];
-const roadAt = () => (Math.floor(rand() * 11) - 5) * STEP;
-const along = () => (rand() * 2 - 1) * (EDGE - 20);
-for (let i = 0; i < 16; i++) {                       // parked cars along the kerbs
-  const road = roadAt(), onZRoad = rand() < 0.5, side = rand() < 0.5 ? -5.2 : 5.2;
-  const x = onZRoad ? road + side : along(), z = onZRoad ? along() : road + side;
-  cars.push(makeCar(scene, 'parked', x, z, onZRoad ? 0 : Math.PI / 2, pick(COLOURS)));
-}
-for (let i = 0; i < 8; i++) {                        // traffic in both directions
-  const axis = rand() < 0.5 ? 'z' : 'x', road = roadAt(), off = rand() < 0.5 ? -3 : 3;
-  const dir = rand() < 0.5 ? -1 : 1, pos = along();
-  const c = makeCar(scene, 'traffic', 0, 0, 0, pick(COLOURS));
-  Object.assign(c, { axis, road, off, dir, cruise: 8 + rand() * 4, v: 8 });
-  c.x = axis === 'z' ? road + off : pos; c.z = axis === 'z' ? pos : road + off;
-  cars.push(c);
-  sync(c);
-}
+spawnParked(scene, 16, cars, rand);                                   // parked cars along the kerbs
+spawnTraffic(scene, 8, cars, world.start.x, world.start.z, rand);     // traffic on the roads
 
 // ---- state -----------------------------------------------------------------------------------------
 const P = { x: world.start.x, z: world.start.z, h: 0, y: 0, vy: 0, hp: 100, ammo: MAG, reload: 0, fireCd: 0,
@@ -118,7 +109,7 @@ function wallDistance(ox, oz, dx, dz, max) {
   const len = Math.hypot(dx, dz) || 1, ux = dx / len, uz = dz / len;
   for (let t = 0.5; t < max; t += 0.5) {
     const x = ox + ux * t, z = oz + uz * t;
-    for (const b of solids) if (b.h > 1 && x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1) return t;
+    for (const b of solids) if (b.h > 1 && inSolid(x, z, b)) return t;
   }
   return max;
 }
@@ -135,7 +126,7 @@ function fire() {
   const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
   const [fx, fz] = fwdOf(cam.yaw);
   const dx = fx * cp, dy = -sp, dz = fz * cp;
-  const oy = P.inCar ? 1.2 : 1.45;
+  const oy = groundY(P.x, P.z) + (P.inCar ? 1.2 : 1.45);
   const ox = P.x, oz = P.z;
   const wall = wallDistance(ox, oz, dx, dz, SHOT_RANGE);
   const hit = people.shoot(ox, oy, oz, dx, dy, dz, Math.min(SHOT_RANGE, wall));
@@ -193,7 +184,7 @@ function getOut() {
   c.kind = 'parked'; c.v = 0;
   P.inCar = null;
   P.x = c.x + rx * 2.4; P.z = c.z + rz * 2.4;
-  pushOut(P, 0.4, 0);
+  pushOut(P, 0.4, groundY(P.x, P.z));
 }
 
 // ---- one step of the game ---------------------------------------------------------------------
@@ -237,7 +228,7 @@ function step(dt) {
     P.vy -= 20 * dt;
     P.y = Math.max(0, P.y + P.vy * dt);
     if (P.y === 0) P.vy = 0;
-    pushOut(P, 0.4, P.y);
+    pushOut(P, 0.4, groundY(P.x, P.z) + P.y);
     if (take('act')) {
       const c = nearestCar(4.5);
       if (c) getIn(c);
@@ -258,7 +249,7 @@ function step(dt) {
 
   // cars: traffic, parked, the player's car knocking people over, and police
   for (const c of cars) {
-    if (c.kind === 'traffic') { driveTraffic(c, dt, cars); sync(c); }
+    if (c.kind === 'traffic') { driveTraffic(c, dt, cars, rand); sync(c); }
     if (c.kind === 'player' && Math.abs(c.v) > 4) {
       const k = people.runOver(c.x, c.z, CAR_R, false);
       if (k) { P.kills += k; addWanted(1); say('HIT AND RUN', 1.5); }
@@ -269,9 +260,7 @@ function step(dt) {
   for (let n = cars.length - 1; n >= 0; n--) {
     const c = cars[n];
     if (c.kind !== 'police') continue;
-    const th = policeThink(c, dt, P.x, P.z);
-    drive(c, dt, th.throttle, th.steer, false);
-    bumpCars(c, cars);
+    const th = policeStep(c, dt, P.x, P.z, rand);
     sync(c);
     c.fireCd -= dt;
     if (th.shoot && c.fireCd <= 0 && P.dead <= 0) {
@@ -285,7 +274,7 @@ function step(dt) {
   if (stars > 0 && T - lastDecay > 1 && P.dead <= 0) {
     // the spawn pass: up to four police cars for a wanted level
     const want = Math.min(4, stars);
-    if (cars.filter((c) => c.kind === 'police').length < want) spawnPolice(scene, P.x, P.z, want, cars);
+    if (cars.filter((c) => c.kind === 'police').length < want) spawnPolice(scene, P.x, P.z, want, cars, rand);
     lastDecay = T;
   }
   // the wanted level falls away after 20 seconds without a crime
@@ -311,7 +300,7 @@ function removeCar(n) {
 // ---- camera, HUD and drawing ---------------------------------------------------------------------
 function placeCamera() {
   const c = P.inCar;
-  const tx = P.x, tz = P.z, ty = c ? 1.2 : P.y + 1.6;
+  const tx = P.x, tz = P.z, ty = groundY(tx, tz) + (c ? 1.2 : P.y + 1.6);
   const dist = c ? 9 : 5.2;
   const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
   const [fx, fz] = fwdOf(cam.yaw);
@@ -354,10 +343,11 @@ function frame(now) {
   if (running) step(dt);
   else takeLook();                       // drop look drags made on the menu
   placeCamera();
+  skyDome.updateEnv(renderer, camera.position, dt);   // the glass's reflection of the sky, refreshed as the player moves
   renderer.render(scene, camera);
   if (running) minimap(P, cars, people.list);
   playerBody.visible = !P.inCar && P.dead <= 0;
-  playerBody.position.set(P.x, P.y, P.z);
+  playerBody.position.set(P.x, groundY(P.x, P.z) + P.y, P.z);
   playerBody.rotation.y = P.h;
   const u = playerBody.userData, sw = P.phase && P.y === 0 ? Math.sin(P.phase) * 0.6 : 0;
   u.legL.rotation.x = sw; u.legR.rotation.x = -sw;
@@ -371,7 +361,7 @@ function start() {
   running = true;
   $('menu').classList.add('hidden');
   $('hud').classList.remove('hidden');
-  say('Welcome to DOWNTOWN', 2);
+  say('Welcome to Prateek Finest', 2);
 }
 $('btn-play').addEventListener('click', start);
 bindButtons();

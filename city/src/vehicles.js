@@ -1,10 +1,14 @@
 // Cars: the player's car (physics), parked cars to steal, traffic on the roads, and police cars that chase.
 // Heading h: the car's forward direction is (sin h, cos h). Turning right means h goes DOWN.
+// Traffic and police run on the road graph (layout.js): a road car is at arc length s along a road piece, moving
+// in direction dir (+1 = from the piece's start to its end, -1 back). Traffic keeps to the left of its direction.
 import * as THREE from 'three';
-import { pushOut, solids, rng, STEP, EDGE } from './world.js';
+import { pushOut, solids, rng, WORLD } from './world.js';
+import { groundY } from './layout.js';
 
 const MAX_SPEED = 26, MAX_REVERSE = 8;
 const BODY = 1.8;            // collision radius of a car, in metres
+const LANE = 2.8;            // a car's offset from the road centre line
 const COLOURS = [0xc0392b, 0x2471a3, 0xf1c40f, 0x1e8449, 0x7d3c98, 0xdfe6e9, 0x2c3e50, 0xe67e22];
 
 const paint = (c) => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.34, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.1 });
@@ -99,13 +103,14 @@ export function makeCar(scene, kind, x, z, h, colour) {
   const police = kind === 'police';
   const g = makeCarMesh(police ? 0x1c2833 : colour, police);
   scene.add(g);
-  const car = { g, kind, x, z, h, v: 0, hp: 100, colour, fireCd: 0, stuck: 0, unstick: 0, lane: 0, axis: 'z', dir: 1, flicker: 0 };
+  const car = { g, kind, x, z, h, v: 0, hp: 100, colour, fireCd: 0, stuck: 0, unstick: 0, lane: 0, flicker: 0,
+    p: null, s: 0, dir: 1, cruise: 9, off: false };
   sync(car);
   return car;
 }
 
 export function sync(c) {
-  c.g.position.set(c.x, 0, c.z);
+  c.g.position.set(c.x, groundY(c.x, c.z), c.z);
   c.g.rotation.y = c.h;
 }
 
@@ -145,75 +150,164 @@ export function bumpCars(c, others) {
   }
 }
 
-// Traffic: drives along its lane on a road, stops for a car just ahead, and wraps round at the map edge.
-// A traffic car has: axis ('x' or 'z'), road (the road's centre coordinate), off (+3 or -3 across the road),
-// dir (+1 or -1), cruise (m/s) and v.
-export function driveTraffic(c, dt, others) {
-  const along = (o) => (c.axis === 'z' ? (o.z - c.z) : (o.x - c.x)) * c.dir;
-  const ahead = others.some((o) => o !== c && o.kind === 'traffic' && o.axis === c.axis
-    && o.road === c.road && o.off === c.off && o.dir === c.dir && along(o) > 0 && along(o) < 9);
-  const target = ahead ? 0 : c.cruise;
-  c.v += Math.max(-10 * dt, Math.min(10 * dt, target - c.v));
-  const lane = c.road + c.off;
-  if (c.axis === 'z') { c.z += c.dir * c.v * dt; c.x = lane; c.h = c.dir > 0 ? 0 : Math.PI; }
-  else { c.x += c.dir * c.v * dt; c.z = lane; c.h = c.dir > 0 ? Math.PI / 2 : -Math.PI / 2; }
-  if (Math.abs(c.z) > EDGE - 6 || Math.abs(c.x) > EDGE - 6) {
-    c.dir = -c.dir;
-    c.off = -c.off;         // the other side of the road
-  }
+// Is a point inside a solid? Boxes are axis-aligned, or rotated (they have a, and hu, hv).
+export function inSolid(x, z, b) {
+  if (b.a === undefined) return x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1;
+  const c = Math.cos(b.a), s = Math.sin(b.a), dx = x - b.cx, dz = z - b.cz;
+  return Math.abs(dx * c + dz * s) < b.hu && Math.abs(-dx * s + dz * c) < b.hv;
 }
-
 // Is the straight line from (ax,az) to (bx,bz) blocked by a building? Samples along the line.
 export function blocked(ax, az, bx, bz) {
   const n = 24;
   for (let i = 1; i < n; i++) {
     const t = i / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
-    for (const b of solids) {
-      if (x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1) return true;
-    }
+    for (const b of solids) if (b.h > 1.5 && inSolid(x, z, b)) return true;
   }
   return false;
 }
 
-const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-
-// Police: drive straight at the player when they can see them (or are close). Otherwise follow the streets:
-// to the crossing nearest the player, then along that street. Returns { throttle, steer, shoot, d }.
-export function policeThink(c, dt, px, pz) {
-  const dx = px - c.x, dz = pz - c.z, d = Math.hypot(dx, dz);
-  const sees = d < 34 && !blocked(c.x, c.z, px, pz);
-  let tx = px, tz = pz;
-  if (!sees && d >= 20) {
-    const ix = Math.round(px / STEP) * STEP, iz = Math.round(pz / STEP) * STEP;
-    const cx = Math.round(c.x / STEP) * STEP, cz = Math.round(c.z / STEP) * STEP;
-    const onX = Math.abs(c.z - cz) < 7, onZ = Math.abs(c.x - cx) < 7;
-    if (onX && Math.abs(c.x - ix) > 7) { tx = ix; tz = cz; }        // along the street through here
-    else if (onZ && Math.abs(c.x - ix) <= 7) { tx = ix; tz = iz; }   // up the street to the player
-    else if (onZ) { tx = cx; tz = iz; }                              // to the crossing on this street
-    else { tx = cx; tz = cz; }                                       // back onto a street first
-  }
-  const diff = wrap(Math.atan2(tx - c.x, tz - c.z) - c.h);
-  const steer = Math.max(-1, Math.min(1, -diff * 2.2));
-  let throttle = Math.hypot(tx - c.x, tz - c.z) > 4 && d > 12 ? 1 : 0;
-  if (c.stuck > 1.5) { c.unstick = 1.2; c.stuck = 0; c.reverseSteer = Math.random() < 0.5 ? -1 : 1; }
-  if (c.unstick > 0) { c.unstick -= dt; return { throttle: -1, steer: c.reverseSteer, shoot: false, d }; }
-  if (Math.abs(c.v) < 1 && throttle > 0) c.stuck += dt; else c.stuck = 0;
-  return { throttle, steer, shoot: sees, d };
+// Puts a road car at its place on its piece: in its lane, facing the way it goes.
+function placeOnRoad(c) {
+  const q = WORLD.L.pointOn(c.p, c.s);
+  const off = LANE * c.dir;
+  const nx = -q.tz * off, nz = q.tx * off;
+  c.x = q.x + nx; c.z = q.z + nz;
+  c.h = Math.atan2(q.tx * c.dir, q.tz * c.dir);
 }
 
-// Spawns `n` police cars on the roads near the player, 60 to 80 m away.
-export function spawnPolice(scene, px, pz, n, list) {
-  const r = rng(Math.floor(Math.random() * 1e6));
-  for (let i = list.filter((c) => c.kind === 'police').length; i < n; i++) {
-    const kx = Math.round(px / STEP) * STEP, kz = Math.round(pz / STEP) * STEP;
-    const along = 60 + r() * 20;
-    const side = r() < 0.5 ? -1 : 1;
-    const c = (r() < 0.5)
-      ? makeCar(scene, 'police', kx + 3 * side, pz + side * along, side > 0 ? 0 : Math.PI, 0)
-      : makeCar(scene, 'police', px + side * along, kz - 3 * side, side > 0 ? Math.PI / 2 : -Math.PI / 2, 0);
-    c.x = Math.max(-EDGE + 8, Math.min(EDGE - 8, c.x));
-    c.z = Math.max(-EDGE + 8, Math.min(EDGE - 8, c.z));
+// Moves a road car along its piece by `dist` metres, and across junctions when it reaches one.
+// At a junction it takes a random exit, or, when `goal` is given, the exit that brings it closest to the goal.
+function advance(c, dist, rand, goal) {
+  const L = WORLD.L;
+  c.s += c.dir * dist;
+  for (let guard = 0; guard < 4 && (c.s > c.p.len || c.s < 0); guard++) {
+    const end = c.s > c.p.len ? 1 : -1;
+    const over = end > 0 ? c.s - c.p.len : -c.s;
+    const node = end > 0 ? c.p.b : c.p.a;
+    const opts = L.nodes[node].out.filter((id) => id !== c.p.id);
+    if (!opts.length) {
+      // a dead end: turn back the way it came
+      c.dir = -c.dir;
+      c.s = end > 0 ? c.p.len - over : over;
+      continue;
+    }
+    let pick = opts[Math.floor(rand() * opts.length)];
+    if (goal) {
+      let best = Infinity;
+      for (const id of opts) {
+        const pc = L.pieces[id];
+        const far = pc.a === node ? L.nodes[pc.b] : L.nodes[pc.a];
+        const d = Math.hypot(far.x - goal.x, far.z - goal.z);
+        if (d < best) { best = d; pick = id; }
+      }
+    }
+    const np = L.pieces[pick];
+    const nd = np.a === node ? 1 : -1;
+    c.p = np; c.dir = nd;
+    c.s = nd > 0 ? over : np.len - over;
+  }
+  c.s = Math.max(0, Math.min(c.p.len, c.s));
+  placeOnRoad(c);
+}
+
+// Traffic: drives along its lane, slows for a car just ahead on the same road, and turns at junctions at random.
+export function driveTraffic(c, dt, others, rand) {
+  let ahead = false;
+  for (const o of others) {
+    if (o === c || o.p !== c.p || o.dir !== c.dir) continue;
+    const gap = (o.s - c.s) * c.dir;
+    if (gap > 0 && gap < 9) { ahead = true; break; }
+  }
+  const target = ahead ? 0 : c.cruise;
+  c.v += Math.max(-10 * dt, Math.min(10 * dt, target - c.v));
+  advance(c, c.v * dt, rand, null);
+}
+
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+
+// Police: drive straight at the player when they can see them (within 34 m, with no building between).
+// Otherwise follow the roads, taking the exit that brings them closest to the player.
+// Returns { shoot, d }: shoot is true when they have the player in sight.
+export function policeStep(c, dt, px, pz, rand) {
+  const dx = px - c.x, dz = pz - c.z, d = Math.hypot(dx, dz);
+  const sees = d < 34 && !blocked(c.x, c.z, px, pz);
+  if (sees) {
+    // straight at the player, off the road if need be; buildings still stop them
+    c.off = true;
+    const want = Math.atan2(dx, dz);
+    const diff = wrap(want - c.h);
+    c.h += Math.max(-2.5 * dt, Math.min(2.5 * dt, diff));
+    const v = d > 10 ? 14 : 0;
+    c.v = v;
+    c.x += Math.sin(c.h) * v * dt;
+    c.z += Math.cos(c.h) * v * dt;
+    const p = { x: c.x, z: c.z };
+    if (pushOut(p, BODY, 0)) { c.x = p.x; c.z = p.z; }
+    return { shoot: d < 34, d };
+  }
+  if (c.off || !c.p) {
+    // back onto the nearest road, going the way it is facing
+    const nr = WORLD.L.nearestRoad(c.x, c.z);
+    c.p = nr.piece; c.s = nr.s; c.off = false;
+    const q = WORLD.L.pointOn(c.p, c.s);
+    c.dir = (q.tx * Math.sin(c.h) + q.tz * Math.cos(c.h)) >= 0 ? 1 : -1;
+  }
+  c.cruise = 15;
+  c.v += Math.max(-12 * dt, Math.min(12 * dt, c.cruise - c.v));
+  advance(c, c.v * dt, rand, { x: px, z: pz });
+  return { shoot: false, d };
+}
+
+// Spawns road cars: traffic on random roads, away from the player.
+export function spawnTraffic(scene, n, list, px, pz, rand) {
+  const L = WORLD.L;
+  for (let i = 0; i < n; i++) {
+    const pc = L.pieces[Math.floor(rand() * L.pieces.length)];
+    const s = rand() * pc.len;
+    const q = L.pointOn(pc, s);
+    if (Math.hypot(q.x - px, q.z - pz) < 60) continue;
+    const c = makeCar(scene, 'traffic', q.x, q.z, 0, COLOURS[Math.floor(rand() * COLOURS.length)]);
+    c.p = pc; c.s = s; c.dir = rand() < 0.5 ? 1 : -1; c.cruise = 7 + rand() * 5;
+    placeOnRoad(c); sync(c);
     list.push(c);
-    sync(c);
+  }
+}
+
+// Spawns police cars on the roads 60 to 80 m from the player, heading for them.
+export function spawnPolice(scene, px, pz, n, list, rand) {
+  const L = WORLD.L;
+  let tries = 0;
+  for (let i = list.filter((c) => c.kind === 'police').length; i < n && tries < 400; tries++) {
+    const pc = L.pieces[Math.floor(rand() * L.pieces.length)];
+    const s = rand() * pc.len;
+    const q = L.pointOn(pc, s);
+    const d = Math.hypot(q.x - px, q.z - pz);
+    if (d < 60 || d > 80) continue;
+    const c = makeCar(scene, 'police', q.x, q.z, 0, 0);
+    c.p = pc; c.s = s;
+    // face the player along the road
+    const toward = (px - q.x) * q.tx + (pz - q.z) * q.tz;
+    c.dir = toward >= 0 ? 1 : -1;
+    c.cruise = 15;
+    placeOnRoad(c); sync(c);
+    list.push(c);
+    i++;
+  }
+}
+
+// Parked cars: on the kerb side of a road, facing along it, not on a junction.
+export function spawnParked(scene, n, list, rand) {
+  const L = WORLD.L;
+  for (let i = 0, tries = 0; i < n && tries < 2000; tries++) {
+    const pc = L.pieces[Math.floor(rand() * L.pieces.length)];
+    if (pc.len < 30) continue;
+    const s = 12 + rand() * (pc.len - 24);
+    const q = L.pointOn(pc, s);
+    const side = rand() < 0.5 ? 1 : -1;
+    const off = side * (pc.w / 2 - 1.8);
+    const x = q.x - q.tz * off, z = q.z + q.tx * off;
+    const c = makeCar(scene, 'parked', x, z, Math.atan2(q.tx, q.tz) + (rand() < 0.5 ? 0 : Math.PI), COLOURS[Math.floor(rand() * COLOURS.length)]);
+    list.push(c);
+    i++;
   }
 }

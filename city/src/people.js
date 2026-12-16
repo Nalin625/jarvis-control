@@ -1,10 +1,11 @@
-// People on foot: civilians and the four photo friends. They walk the sidewalks (8 m from each road centre),
+// People on foot: civilians and the four photo friends. They walk the pavements along the road graph (set in from each road's edge),
 // flee when shot at or when a crime happens near them, and come back after a while somewhere else.
 import * as THREE from 'three';
-import { pushOut, rng, STEP, EDGE } from './world.js';
+import { pushOut, rng, WORLD, EDGE } from './world.js';
+import { groundY } from './layout.js';
 import { blocked } from './vehicles.js';
 
-const SIDEWALK = 8;                  // sidewalk centre line, 8 m from a road centre
+const SIDEWALK_GAP = 2;              // a walker's line is this far beyond the road's edge
 const CIVILIANS = 20;
 const WALK = 1.9, FLEE = 6.2;
 const HP = 60, FRIEND_HP = 100;
@@ -262,39 +263,57 @@ export function createPeople(scene, faces, names) {
   const pick = (a) => a[Math.floor(rand() * a.length)];
   const list = [];
 
-  // a random spot on a sidewalk, at least `far` metres from (px, pz)
+  // a walker on the pavement beside road piece pc: at arc length s, on `side` (-1 or 1) of the road centre
+  function walkerAt(pc, s, side, dir) {
+    const q = WORLD.L.pointOn(pc, s);
+    const off = side * (pc.w / 2 + SIDEWALK_GAP);
+    return { x: q.x - q.tz * off, z: q.z + q.tx * off, pc, s, side, dir };
+  }
+
+  // a random spot on a pavement, at least `far` metres from (px, pz)
   function spot(px, pz, far) {
-    for (let t = 0; t < 12; t++) {
-      const k = Math.floor(rand() * 11) - 5;
-      const along = (rand() * 2 - 1) * (EDGE - 8);
-      const axis = rand() < 0.5 ? 'z' : 'x';
-      const side = rand() < 0.5 ? -SIDEWALK : SIDEWALK;
-      const line = k * STEP + side;
-      if (Math.abs(line) > EDGE - 4) continue;     // no sidewalks beyond the edge of the map
-      const x = axis === 'z' ? line : along, z = axis === 'z' ? along : line;
-      if (Math.hypot(x - px, z - pz) >= far) return { x, z, axis, dir: rand() < 0.5 ? -1 : 1 };
+    const L = WORLD.L;
+    for (let t = 0; t < 40; t++) {
+      const pc = L.pieces[Math.floor(rand() * L.pieces.length)];
+      const s = rand() * pc.len;
+      const q = L.pointOn(pc, s);
+      if (Math.hypot(q.x - px, q.z - pz) >= far) return walkerAt(pc, s, rand() < 0.5 ? -1 : 1, rand() < 0.5 ? -1 : 1);
     }
-    return { x: 30, z: 46, axis: 'z', dir: 1 };
+    return walkerAt(L.pieces[0], 0, 1, 1);
+  }
+
+  // a walker moves `dist` metres along their road; at a junction they take a random way on
+  function walkOn(p, dist) {
+    p.s += p.dir * dist;
+    if (p.s < 0 || p.s > p.pc.len) {
+      const end = p.s > p.pc.len ? 1 : -1;
+      const over = end > 0 ? p.s - p.pc.len : -p.s;
+      const nx = WORLD.L.next(p.pc, end, rand);
+      p.pc = nx.piece; p.dir = nx.dir;
+      p.s = nx.dir > 0 ? over : nx.piece.len - over;
+    }
+    p.s = Math.max(0, Math.min(p.pc.len, p.s));
+    const w = walkerAt(p.pc, p.s, p.side, p.dir);
+    p.x = w.x; p.z = w.z;
   }
 
   function place(p, s) {
-    p.x = s.x; p.z = s.z; p.axis = s.axis; p.dir = s.dir;
+    p.x = s.x; p.z = s.z; p.pc = s.pc; p.s = s.s; p.side = s.side; p.dir = s.dir;
     p.hp = p.friend ? FRIEND_HP : HP;
     p.alive = true; p.state = 'walk'; p.timer = 8 + rand() * 12; p.fall = 0;
     p.root.visible = true; p.root.rotation.x = 0;
-    p.root.position.set(p.x, 0, p.z);
+    p.root.position.set(p.x, groundY(p.x, p.z), p.z);
   }
 
-  // a spot 'min'..'max' metres from (px, pz), on a sidewalk, with a clear line to them
+  // a spot 'min'..'max' metres from (px, pz), on a pavement, with a clear line to them
   function nearSpot(px, pz, min, max) {
+    const L = WORLD.L;
     for (let t = 0; t < 60; t++) {
       const ang = rand() * Math.PI * 2, r = min + rand() * (max - min);
-      const x = px + Math.cos(ang) * r, z = pz + Math.sin(ang) * r;
-      const kx = Math.round(x / STEP) * STEP, kz = Math.round(z / STEP) * STEP;
-      let s;
-      if (Math.abs(x - kx) < Math.abs(z - kz)) s = { x: kx + (x < kx ? -SIDEWALK : SIDEWALK), z, axis: 'z', dir: rand() < 0.5 ? -1 : 1 };
-      else s = { x, z: kz + (z < kz ? -SIDEWALK : SIDEWALK), axis: 'x', dir: rand() < 0.5 ? -1 : 1 };
-      if (Math.abs(s.x) > EDGE - 4 || Math.abs(s.z) > EDGE - 4) continue;
+      const near = L.nearestRoad(px + Math.cos(ang) * r, pz + Math.sin(ang) * r);
+      if (!near) continue;
+      const s = walkerAt(near.piece, near.s, rand() < 0.5 ? -1 : 1, rand() < 0.5 ? -1 : 1);
+      if (!L.inside(s.x, s.z, 3)) continue;
       const d = Math.hypot(s.x - px, s.z - pz);
       if (d >= min && d <= max && !blocked(s.x, s.z, px, pz)) return s;
     }
@@ -333,7 +352,7 @@ export function createPeople(scene, faces, names) {
         if (!p.alive) {
           p.fall = Math.min(1, p.fall + dt * 2.5);
           p.root.rotation.x = -Math.PI / 2 * p.fall;
-          p.root.position.y = 0.2 * p.fall;
+          p.root.position.y = groundY(p.x, p.z) + 0.2 * p.fall;
           p.timer -= dt;
           if (p.timer <= 0) respawn(p, px, pz);
           continue;
@@ -348,7 +367,7 @@ export function createPeople(scene, faces, names) {
             const stuck = p.fBestD !== undefined && d > p.fBestD - 1 && d > 2.5;
             if (stuck || d > 30) {
               const s = nearSpot(px, pz, 12, 22);
-              p.x = s.x; p.z = s.z;
+              p.x = s.x; p.z = s.z; p.pc = s.pc; p.s = s.s; p.side = s.side; p.dir = s.dir;
               dx = px - p.x; dz = pz - p.z; d = Math.hypot(dx, dz);
             }
             p.fBestD = d; p.fT = 0;
@@ -370,14 +389,13 @@ export function createPeople(scene, faces, names) {
         } else {
           p.timer -= dt;
           if (p.timer <= 0) { p.dir = -p.dir; p.timer = 8 + rand() * 12; }
-          const step = p.speed * dt * p.dir;
-          if (p.axis === 'z') p.z += step; else p.x += step;
-          if (Math.abs(p.z) > EDGE - 4 || Math.abs(p.x) > EDGE - 4) p.dir = -p.dir;
-          p.root.rotation.y = p.axis === 'z' ? (p.dir > 0 ? 0 : Math.PI) : (p.dir > 0 ? Math.PI / 2 : -Math.PI / 2);
+          walkOn(p, p.speed * dt);
+          const q = WORLD.L.pointOn(p.pc, p.s);
+          p.root.rotation.y = Math.atan2(q.tx * p.dir, q.tz * p.dir);
         }
         const hit = pushOut(p, 0.35, 0);
         if (hit && p.state === 'walk') p.dir = -p.dir;
-        p.root.position.set(p.x, 0, p.z);
+        p.root.position.set(p.x, groundY(p.x, p.z), p.z);
         // a little leg and arm swing while moving
         p.phase += dt * p.speed * 6;
         const u = p.root.userData, s = Math.sin(p.phase) * 0.6 * (p.moving ? 1 : 0);
@@ -411,7 +429,7 @@ export function createPeople(scene, faces, names) {
       let best = null;
       for (const p of list) {
         if (!p.alive) continue;
-        const cy = 1.0;
+        const g = groundY(p.x, p.z), cy = g + 1.0;
         // distance along the ray to the person's centre, then how far off the ray
         const tx = p.x - ox, ty = cy - oy, tz = p.z - oz;
         const t = tx * dx + ty * dy + tz * dz;
@@ -419,7 +437,7 @@ export function createPeople(scene, faces, names) {
         const qx = ox + dx * t - p.x, qy = oy + dy * t - cy, qz = oz + dz * t - p.z;
         const off = Math.hypot(qx, qy, qz);
         if (off > 0.5) continue;
-        const headshot = oy + dy * t > 1.4;
+        const headshot = oy + dy * t > g + 1.4;
         if (!best || t < best.dist) best = { person: p, dist: t, head: headshot };
       }
       return best;
@@ -441,7 +459,7 @@ export function createPeople(scene, faces, names) {
       if (!p || !p.alive) return false;
       if (p.state !== 'follow') {
         const s = nearSpot(px, pz, 30, 50);
-        p.x = s.x; p.z = s.z; p.axis = s.axis; p.dir = s.dir;
+        p.x = s.x; p.z = s.z; p.pc = s.pc; p.s = s.s; p.side = s.side; p.dir = s.dir;
         p.state = 'follow'; p.fBestD = undefined; p.fT = 0;
       }
       return true;

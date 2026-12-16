@@ -3,6 +3,7 @@
 // recessed entrance with a canopy, pilasters, and fire escapes. world.js picks a type for each building in its block
 // loop. Everything is built from boxes and cylinders, so it adds to the existing collisions and shadows the same way.
 import * as THREE from 'three';
+import { facadeBox } from './facade.js';
 
 const BOX = new THREE.BoxGeometry(1, 1, 1);
 
@@ -222,12 +223,13 @@ export function entrance(scene, M, F) {
 }
 
 // An office tower: a glass curtain wall, a setback crown, a plant room on the roof, a recessed entrance.
+// The glass of the towers: each one takes a tint from its position, so neighbouring towers differ.
+const OFFICE_TINTS = [0xffffff, 0xa8d4cc, 0xe6d2a6, 0xb3c8e6, 0xd0d6dc];
+
 export function buildOffice(scene, M, b, rnd) {
   const { x0, x1, z0, z1, h } = b, w = x1 - x0, d = z1 - z0;
-  const wall = new THREE.MeshStandardMaterial({
-    map: rep(M.glass.map, Math.max(1, w / 1.5), Math.max(1, h / 3.2)), roughness: 0.25, metalness: 0.2,
-  });
-  box(scene, x0, x1, z0, z1, 0, h, wall);
+  const tint = OFFICE_TINTS[Math.abs(Math.round(x0 * 7 + z0 * 13)) % OFFICE_TINTS.length];
+  facadeBox(scene, x0, x1, z0, z1, 0, h, M.styles.curtain, tint, 0.2, 0.35);
   let top = h;
   if (h >= 30) {
     box(scene, x0 + 3, x1 - 3, z0 + 3, z1 - 3, h, h + 5, M.steel);           // the setback crown
@@ -243,10 +245,7 @@ export function buildOffice(scene, M, b, rnd) {
 // A hotel: a cream plaster front with the window pattern, a porch with columns, and a lit sign on the roof.
 export function buildHotel(scene, M, b, rnd) {
   const { x0, x1, z0, z1, h } = b, w = x1 - x0, d = z1 - z0;
-  const wall = new THREE.MeshStandardMaterial({
-    map: rep(M.facade, Math.max(1, w / 3.5), Math.max(1, h / 3.2)), color: 0xf1ebe0, roughness: 0.85,
-  });
-  box(scene, x0, x1, z0, z1, 0, h, wall);
+  facadeBox(scene, x0, x1, z0, z1, 0, h, M.styles.plaster, 0xf1ebe0, 0.85);
   roofEdge(scene, M, { x0, x1, z0, z1, h }, rnd);
   const F = faceOf(b);
   if (F) {
@@ -281,7 +280,7 @@ export function buildIndustrial(scene, M, b, rnd) {
 // A shopping centre: a low concrete block with a long glass frontage, a deep canopy, pilasters and a coloured sign band.
 export function buildShopping(scene, M, b, rnd) {
   const { x0, x1, z0, z1, h } = b, w = x1 - x0;
-  box(scene, x0, x1, z0, z1, 0, h, M.parapet);
+  facadeBox(scene, x0, x1, z0, z1, 0, h, M.styles.commercial, 0xffffff, 0.7);
   roofEdge(scene, M, { x0, x1, z0, z1, h }, rnd);
   const F = faceOf(b);
   if (!F) return;
@@ -296,10 +295,7 @@ export function buildShopping(scene, M, b, rnd) {
 // the side. Its windows and walls are the weathered ones.
 export function buildOld(scene, M, b, rnd) {
   const { x0, x1, z0, z1, h } = b, w = x1 - x0, d = z1 - z0;
-  const wall = new THREE.MeshStandardMaterial({
-    map: rep(M.oldPlaster.map, Math.max(1, w / 2.4), Math.max(1, h / 2.4)), roughness: 0.95,
-  });
-  box(scene, x0, x1, z0, z1, 0, h, wall);
+  facadeBox(scene, x0, x1, z0, z1, 0, h, M.styles.colonial, 0xffffff, 0.95);
   box(scene, x0, x1, z0, z0 + 0.4, h, h + 0.8, M.parapet);             // a parapet on the front only, partly broken
   if (rnd() < 0.6) box(scene, x0 + w * 0.5, x1, z1 - 0.4, z1, h, h + 0.8, M.parapet);
   for (let y = 3.2; y < h - 0.5; y += 3.2) {                           // fire escape platforms on the side

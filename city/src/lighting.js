@@ -12,8 +12,7 @@ const START_HOUR = 9;        // the game starts in the morning
 
 const SUN = { day: 0xfff1dc, dusk: 0xffb27a, night: 0x8fa6d6 };
 const SKY = { day: 0xcfe3f5, night: 0x243752, ground: 0x6d6a5f, groundNight: 0x1f2226 };
-const FOG = { day: 0xdfe6ea, night: 0x1a2232 };
-const SKY_TINT = { day: 0xffffff, dusk: 0xffc9a0, night: 0x2a3a5c };
+const FOG = { day: 0xdfe6ea, night: 0x1a2232, dusk: 0xe6a88a };
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 const scratch = new THREE.Color();
@@ -37,10 +36,6 @@ export function createLighting(scene, renderer, sky, LIGHT) {
   sun.shadow.normalBias = 0.03;
   scene.add(sun, sun.target);
 
-  // the sky dome and the clouds: a colour that multiplies their own colours, so the sky goes dusky and dark at night
-  const skyMats = [];
-  sky.traverse((o) => { if (o.isMesh && o.material && o.material.isMeshBasicMaterial && !skyMats.includes(o.material)) skyMats.push(o.material); });
-
   let hour = START_HOUR;
   let dir = sunDirFor(hour);
 
@@ -54,9 +49,8 @@ export function createLighting(scene, renderer, sky, LIGHT) {
     hemi.intensity = 0.22 + (0.8 - 0.22) * day;
     hemi.color.set(SKY.night).lerp(scratch.set(SKY.day), day);
     hemi.groundColor.set(SKY.groundNight).lerp(scratch.set(SKY.ground), day);
-    if (scene.fog) scene.fog.color.set(FOG.night).lerp(scratch.set(FOG.day), day);
-    const tint = scratch.set(SKY_TINT.day).lerp(new THREE.Color(SKY_TINT.dusk), warm * day).lerp(new THREE.Color(SKY_TINT.night), 1 - day);
-    for (const m of skyMats) m.color.copy(tint);
+    if (scene.fog) scene.fog.color.set(FOG.night).lerp(scratch.set(FOG.day), day).lerp(scratch.set(FOG.dusk), warm * day * 0.5);   // the haze warms at sunset
+    sky.setLight({ dir, day, warm, sunColor: sun.color, fogColor: scene.fog ? scene.fog.color : null });   // the sky follows the hour
     if (LIGHT.lampMat) LIGHT.lampMat.emissiveIntensity = 0.4 + (1 - day) * 2.6;      // the street lamps come on at dusk
     if (LIGHT.shopGlowMat) LIGHT.shopGlowMat.emissiveIntensity = (1 - day) * 0.9;     // the shop windows light up at night
     renderer.toneMappingExposure = 1.05 + (1 - day) * 0.12;
@@ -65,7 +59,7 @@ export function createLighting(scene, renderer, sky, LIGHT) {
 
   return {
     // called every frame of play: the clock moves on, and the colours follow it
-    tick(dt) { hour = (hour + dt * 24 / (DAY_MINUTES * 60)) % 24; apply(); },
+    tick(dt) { hour = (hour + dt * 24 / (DAY_MINUTES * 60)) % 24; apply(); sky.tick(dt); },
     // the shadow area and the sun move with the player, so the shadows stay around you
     follow(px, pz) {
       sun.target.position.set(px, 0, pz);

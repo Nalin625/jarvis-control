@@ -718,6 +718,31 @@ export function buildSociety(scene, C) {
     lamp(b.x0 + 2, b.z1 - 2);
   }
 
+  {   // the name tags: each tower's number from the roof plan, on a sign at the south side of its garden, always facing the camera
+    const TAGS = {
+      'C-1': [[3, 1]], 'C-2': [[2, 1]], 'C-3': [[1, 2]], 'C-4': [[1, 3]], 'C-5': [[1, 4]],
+      'C-6': [[1, 5], [2, 5]], 'C-7': [[1, 6], [2, 6]], 'C-8': [[3, 5], [3, 6]],
+      'C-9': [[4, 5]], 'C-10': [[5, 5]], 'C-11': [[4, 4]], 'C-12': [[4, 3]], 'C-13': [[4, 2]], 'C-14': [[3, 3]], 'C-15': [[2, 3]],
+      'P-1': [[4, 8]], 'P-2': [[3, 8]], 'P-3': [[2, 8]], 'P-4': [[1, 7]], 'P-5': [[1, 9]], 'P-6': [[3, 9]], 'P-7': [[4, 6]], 'P-8': [[5, 6]], 'P-9': [[5, 7]],
+    };
+    for (const [name, cells] of Object.entries(TAGS)) {
+      const bs = cells.map(([i, j]) => block(i, j));
+      const x0 = Math.min(...bs.map((b) => b.x0)) + 8, x1 = Math.max(...bs.map((b) => b.x1)) - 8;
+      const z1 = Math.max(...bs.map((b) => b.z1)) - 8;
+      const tc = document.createElement('canvas'); tc.width = 256; tc.height = 128;
+      const tg = tc.getContext('2d');
+      tg.fillStyle = 'rgba(20, 24, 30, 0.9)'; tg.fillRect(0, 0, 256, 128);
+      tg.fillStyle = '#e9c46a'; tg.fillRect(0, 0, 256, 6); tg.fillRect(0, 122, 256, 6);
+      tg.fillStyle = '#c9c2b0'; tg.textAlign = 'center'; tg.textBaseline = 'middle';
+      tg.font = 'bold 24px sans-serif'; tg.fillText(name[0] === 'C' ? 'CARNESIA' : 'PAEONIA', 128, 28);
+      tg.fillStyle = '#ffffff'; tg.font = 'bold 60px sans-serif'; tg.fillText(name, 128, 82);
+      const tex = new THREE.CanvasTexture(tc); tex.colorSpace = THREE.SRGBColorSpace;
+      const tagSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+      tagSprite.scale.set(9, 4.5, 1); tagSprite.position.set((x0 + x1) / 2, 4.6, z1 + 4);
+      scene.add(tagSprite);
+    }
+  }
+
   // street lamps in the gardens: a pole and a head, as one instanced mesh each
   if (lampPts.length) {
     const n = lampPts.length;

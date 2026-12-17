@@ -1,14 +1,16 @@
 // DOWNTOWN: an open city on foot and in cars. Walk, run, jump, shoot, steal cars, drive, and get chased by police.
 import * as THREE from 'three';
 import { buildWorld, pushOut, rng, SPAWN, STEP, EDGE, solids, trees, HOSPITAL, HORIZON, LIGHT } from './world.js';
-import { createLighting, buildContactAO, tuneMaterials } from './lighting.js';
+import { createLighting, tuneMaterials } from './lighting.js';
+import { buildContactShade } from './contact.js';
 import { createPeople, makeHuman } from './people.js';
 import { makeCar, sync, drive, bumpCars, driveTraffic, policeStep, spawnPolice, spawnTraffic, spawnParked, inSolid } from './vehicles.js';
 import { groundY } from './layout.js';
 import { buildSkyline } from './skyline.js';
 import { createSky } from './sky.js';
-import { input, take, takeLook, bindButtons, bindStick, bindLook } from './input.js';
+import { input, take, takeLook, bindButtons, bindStick, bindLook, bindDoubleTap } from './input.js';
 import { makeMinimap } from './hud.js';
+import { makeFullMap } from './map.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { createPhone } from './phone.js';
 
@@ -55,7 +57,7 @@ const sky = skyDome.mesh;                             // the dome follows the ca
 buildSkyline(scene);                                    // the distant towers beyond the city's edge
 const L = createLighting(scene, renderer, skyDome, LIGHT);   // the sun, the sky colours, the day and night cycle
 tuneMaterials(scene);                                    // how much each material reflects (before people and cars)
-buildContactAO(scene, solids);                           // soft shade along the foot of the buildings
+buildContactShade(scene, solids);                        // the contact shade: the feet, walls and corners of the solids (contact.js)
 const people = createPeople(scene, FACES, NAMES);
 // your own body: your photo on the head, hidden while you drive
 const PLAYER_SKIN = 0xe0ac69;
@@ -74,6 +76,8 @@ const cam = { yaw: 0, pitch: 0.35 };
 let running = false, T = 0, stars = 0, lastCrime = -99, lastWitness = -99, feedTimer = 0;
 let bannerTimer = 0, lastDecay = 0;
 const minimap = makeMinimap($('minimap'));
+const fullMap = makeFullMap($('fullmap'), $('fm-canvas'));   // the whole city, opened by a double tap on the minimap (map.js)
+bindDoubleTap($('minimap'), () => { if (running && !fullMap.isOpen()) fullMap.open(P); });
 const tracerGeo = new THREE.BufferGeometry();
 const tracer = new THREE.Line(tracerGeo, new THREE.LineBasicMaterial({ color: 0xfff1a0 }));
 tracer.visible = false;
@@ -340,12 +344,16 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - lastNow) / 1000);
   lastNow = now;
-  if (running) step(dt);
-  else takeLook();                       // drop look drags made on the menu
+  if (running && !fullMap.isOpen()) step(dt);   // the world waits while the full map is open
+  else takeLook();                       // drop look drags made on the menu or the map
   placeCamera();
-  skyDome.updateEnv(renderer, camera.position, dt);   // the glass's reflection of the sky, refreshed as the player moves
-  renderer.render(scene, camera);
-  if (running) minimap(P, cars, people.list);
+  if (fullMap.isOpen()) {
+    fullMap.draw(P, cars, people.list);
+  } else {
+    skyDome.updateEnv(renderer, camera.position, dt);   // the glass's reflection of the sky, refreshed as the player moves
+    renderer.render(scene, camera);
+    if (running) minimap(P, cars, people.list);
+  }
   playerBody.visible = !P.inCar && P.dead <= 0;
   playerBody.position.set(P.x, groundY(P.x, P.z) + P.y, P.z);
   playerBody.rotation.y = P.h;
@@ -398,6 +406,10 @@ window.city = {
     setHour(h) { L.setHour(h); },
     signs: world.signs,
     setStars(n) { stars = n; lastCrime = T; },
+    openMap() { if (running) fullMap.open(P); },
+    closeMap() { fullMap.close(); },
+    mapOpen: () => fullMap.isOpen(),
+    mapState: () => fullMap.state(),
     clearPolice() { for (const c of cars) if (c.kind === 'police') c.expire = 0.01; },
     teleport(x, z, h) { if (P.inCar) { P.inCar.x = x; P.inCar.z = z; if (h !== undefined) P.inCar.h = h; } else { P.x = x; P.z = z; if (h !== undefined) P.h = h; } },
     nearestCar: (r) => nearestCar(r),

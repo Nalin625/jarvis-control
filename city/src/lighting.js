@@ -73,37 +73,6 @@ export function createLighting(scene, renderer, sky, LIGHT) {
   };
 }
 
-// Contact shadows: a soft dark band on the pavement along the foot of every tall solid (buildings, the hospital, the
-// walls of the compounds), fading out over 1.6 m, so that the buildings sit on the ground rather than float over it.
-export function buildContactAO(scene, solids) {
-  const pos = [], col = [], idx = [];
-  const A = 0.45, W = 1.6, Y = 0.03;
-  // one strip: inner edge a to b at alpha A, outer edge pushed out by (ox, oz) at alpha 0
-  const strip = (ax, az, bx, bz, ox, oz) => {
-    const n = pos.length / 3;
-    pos.push(ax, Y, az, bx, Y, bz, bx + ox, Y, bz + oz, ax + ox, Y, az + oz);
-    col.push(0, 0, 0, A, 0, 0, 0, A, 0, 0, 0, 0, 0, 0, 0, 0);
-    idx.push(n, n + 1, n + 2, n, n + 2, n + 3);
-  };
-  for (const s of solids) {
-    if (s.h < 1.2) continue;                                   // low things (fences, kerbs) cast hardly any shade
-    strip(s.x0, s.z0, s.x1, s.z0, 0, -W);
-    strip(s.x1, s.z0, s.x1, s.z1, W, 0);
-    strip(s.x1, s.z1, s.x0, s.z1, 0, W);
-    strip(s.x0, s.z1, s.x0, s.z0, -W, 0);
-  }
-  if (!idx.length) return;
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
-  geo.setIndex(idx);
-  const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
-    vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-  }));
-  mesh.renderOrder = 1;
-  scene.add(mesh);
-}
-
 // Reflections: the studio room map is bright, so every surface got a full reflection and looked like plastic. Now
 // metal gets most, glass and glazed surfaces a lot, and matte surfaces (asphalt, concrete, plaster, wood, leaves) a little.
 // Call it once, after the city is built and before the people and cars are made.

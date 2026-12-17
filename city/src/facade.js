@@ -425,7 +425,7 @@ class Shade {
 
 // The walls of the city. body() adds one body of walls to the batches; build() adds the meshes to the scene.
 // The windows draw from rnd, or from the walls' own stream when none is passed.
-export function makeWalls(styles, groundY) {
+export function makeWalls(styles) {
   const skins = {};                                       // one batch per kind of wall
   const skinOf = (kind) => {
     if (!skins[kind]) skins[kind] = { B: new Batch(), style: styles[BARE[kind]] };
@@ -439,37 +439,6 @@ export function makeWalls(styles, groundY) {
   };
   const shade = new Shade();
   const OUT = 0.03;                                       // how far the shading sits off the wall
-  // the height the terrain mesh draws at (x, z): it is a grid of 8 m cells, drawn as flat triangles between their corners
-  const terrainAt = (x, z) => {
-    const x0 = Math.floor(x / 8) * 8, z0 = Math.floor(z / 8) * 8, fx = (x - x0) / 8, fz = (z - z0) / 8;
-    const a = groundY(x0, z0), b = groundY(x0 + 8, z0), c = groundY(x0, z0 + 8), d = groundY(x0 + 8, z0 + 8);
-    return (a + (b - a) * fx) * (1 - fz) + (c + (d - c) * fx) * fz;
-  };
-  // the lot-local height of the drawn ground under a lot-local point, a little above it: where the wall meets the ground
-  const groundAt = (lot, M, u, v) => {
-    const w = _p.set(u, 0, v).applyMatrix4(M);
-    return terrainAt(w.x, w.z) - lot.base + 0.06;
-  };
-  // the foot of each face: a dark band on the ground beside it, and a dark strip up the wall from the ground
-  const footShade = (lot, U, V, M) => {
-    for (const f of FACES) {
-      const sp = faceSpec(f, U, V, 1, 1), L = f === 'left' || f === 'right' ? V : U;
-      const g = (s, d) => { const p = sp.P(s, 0, d); return [p[0], groundAt(lot, M, p[0], p[2]), p[2]]; };
-      shade.quad(M, [g(-L, 0), g(L, 0), g(L, -1.6), g(-L, -1.6)], [0.5, 0.5, 0, 0]);
-      const b0 = g(-L, -OUT), b1 = g(L, -OUT);
-      shade.quad(M, [b0, b1, [b1[0], b1[1] + 1.6, b1[2]], [b0[0], b0[1] + 1.6, b0[2]]], [0.45, 0.45, 0, 0]);
-    }
-  };
-  // each corner: a dark edge 0.7 m wide up the wall from y0 to y1
-  const cornerShade = (lot, U, V, M, y0, y1) => {
-    for (const f of FACES) {
-      const sp = faceSpec(f, U, V, 1, 1), L = f === 'left' || f === 'right' ? V : U;
-      for (const [edge, inner] of [[-L, -L + 0.7], [L, L - 0.7]]) {
-        const pt = (s, y) => sp.P(s, y, -OUT);
-        shade.quad(M, [pt(edge, y0), pt(inner, y0), pt(inner, y1), pt(edge, y1)], [0.3, 0, 0, 0.3]);
-      }
-    }
-  };
   // a band of shade on one face between lot-local heights y0 and y1 (a balcony's shadow on the wall above it)
   const shadeFace = (lot, face, s0, s1, y0, y1, aBottom, aTop) => {
     const sp = faceSpec(face, lot.hu, lot.hv, 1, 1), M = lotMatrix(lot);
@@ -508,8 +477,6 @@ export function makeWalls(styles, groundY) {
         }
       }
     });
-    if (y0 === 0) footShade(lot, U, V, M);
-    cornerShade(lot, U, V, M, y0, y1);
     // the roof: a plain cap over the whole body
     S.B.quad(M, [[-U, y1, -V], [U, y1, -V], [U, y1, V], [-U, y1, V]], [0, 1, 0],
       [S.style.roof, S.style.roof, S.style.roof, S.style.roof], col);
@@ -552,8 +519,6 @@ export function makeWalls(styles, groundY) {
   // where the painted mullions are, so the painted lines and the real ones agree.
   const frame = (lot, U, V, y0, y1) => {
     const M = lotMatrix(lot), MULL = colourOf('#2b333a'), FIN = colourOf('#6e7880');
-    if (y0 === 0) footShade(lot, U, V, M);
-    cornerShade(lot, U, V, M, y0, y1);
     for (const f of FACES) {
       const sp = faceSpec(f, U, V, 1, 1);
       const L = f === 'left' || f === 'right' ? V : U;          // the whole face, corner to corner

@@ -94,6 +94,16 @@ export function bindStick(el, knob) {
   el.addEventListener('pointercancel', end);
 }
 
+// Two taps close together in time and place: a double tap on a phone, or a double click with the mouse.
+export function bindDoubleTap(el, fn) {
+  let last = null;
+  el.addEventListener('pointerdown', (e) => {
+    const t = performance.now();
+    if (last && t - last.t < 350 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 30) { last = null; fn(); }
+    else last = { t, x: e.clientX, y: e.clientY };
+  });
+}
+
 export function bindLook(el) {
   let id = null, lx = 0, ly = 0;
   el.addEventListener('pointerdown', (e) => {

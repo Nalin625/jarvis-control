@@ -15,7 +15,7 @@ export const HOSPITAL = { x: 30, z: 30, half: 10, h: 16 };
 export const SPAWN = { x: 30, z: 46 };
 export const SOCIETY_START = { x: 210, z: 137 };
 export const CENTRE_RECT = { x0: -180, x1: 60, z0: -180, z1: 180 };
-export const SOCIETY_RECT = { x0: 60, x1: 240, z0: 0, z1: 300 };
+export const SOCIETY_RECT = { x0: 60, x1: 360, z0: -120, z1: 540 };   // 300 m by 660 m: the township, 5 by 11 blocks (extended south)
 
 // ---------- seeded numbers ----------
 export function rng(seed) {
@@ -146,7 +146,7 @@ export function buildLayout(seed = 20260612) {
     const r = 395 + 30 * Math.sin(3 * th + 1.3) + 18 * Math.sin(5 * th + 0.4) + 8 * Math.sin(9 * th + 2.1);
     pts.push({ x: Math.cos(th) * r, z: Math.sin(th) * r });
   }
-  const CORNERS = [[-180, -180], [60, -180], [60, 180], [-180, 180], [60, 0], [240, 0], [240, 300], [60, 300]];
+  const CORNERS = [[-180, -180], [60, -180], [60, 180], [-180, 180], [60, -120], [360, -120], [360, 540], [60, 540]];
   for (const [x, z] of CORNERS) { const d = Math.hypot(x, z) || 1; pts.push({ x: x + (x / d) * 34, z: z + (z / d) * 34 }); }
   const outline = hull(pts);
 
@@ -160,7 +160,7 @@ export function buildLayout(seed = 20260612) {
   // the rest of the outline is cut into convex pieces, then each piece is split into compact Voronoi cells
   const freeBoxes = [
     [-big, -180, -big, big], [-180, 60, 180, big], [-180, 60, -big, -180],
-    [60, 240, 300, big], [60, 240, -big, 0], [240, big, -big, big],
+    [60, 360, 540, big], [60, 360, -big, -120], [360, big, -big, big],
   ];
   for (const b of freeBoxes) {
     const fp = clipBox(outline, ...b);

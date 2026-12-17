@@ -373,7 +373,7 @@ export function buildWorld(scene) {
 
   const archMats = makeArchMaterials(facade);
   archMats.styles = makeFacadeStyles();
-  const walls = makeWalls(archMats.styles, groundY);
+  const walls = makeWalls(archMats.styles);
   archMats.walls = walls;
   const archRnd = rng(5150);
   const facadeRnd = rng(7331);

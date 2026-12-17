@@ -1,29 +1,35 @@
 import * as THREE from 'three';
 
-// Prateek Grand City, Siddharth Vihar, Ghaziabad, from the Grand Begonia master plan image.
+// Prateek Grand City, Siddharth Vihar, Ghaziabad. The layout follows the master roof plan the user sent: the township strip
+// (about 290 by 535 m, matched here by a 300 m by 540 m grid of 60 m blocks, 5 by 9), with the club at the top centre and
+// the gates on the north and south. Names and facts come from the developer's pages and listings.
 //
-// What is in the plan: 12 towers (8 B-series, 4 BI-series, all 96 to 100 m), a school, a commercial plot (CP-01), the
-// club with a pool, the entrance gardens, a play park, a living garden, a sunken garden with an amphitheatre, tennis and
-// cricket courts, and lawns. Public listings also say: a gated society, about 40 acres, 24 towers in total, basement
-// parking, a clubhouse, a gym and tennis. The listings give 28 floors; the earlier developer pages gave 30 to 33.
+// The plan's parts: Carnesia (north; 14 towers placed on the blocks its rows and columns cover, 26 to 28 floors), Paeonia
+// (south-east; P-1 to P-9 mapped onto the grid, with the RERA floor count of each block, 26 or 28), the club at the top
+// centre (a colonnade of arches, a pool with a mosaic floor, a gym, and a hip-roofed hall), the commercial strip along the
+// north, the gates (Carnesia on the north, Zinnia and Paeonia on the south), the living garden where the player starts, a
+// play park, a sunken garden with an amphitheatre, a tennis court and a cricket pitch. The medical and police plots, the
+// school reserve and the Grand Plaza are placed roughly from the plan.
 //
-// What is approximate: the towers' facades and balconies, the exact positions, and the floor count. The sandy walls and
-// the gate's portico, sign and terracotta cap come from the gate photo.
+// Begonia's 12 towers (B-1 to B-6, B-11, B-12, BI-7 to BI-10) were removed, because the roof plan has no room for them.
+// The sources disagree on totals: housing.com gives 24 high-rise towers and about 3,500 units for the whole township.
 //
-// The city's streets are a fixed grid (roads every 60 m), so the plan cannot be placed at its exact coordinates: the
-// plan's towers would cross the streets. Instead, the 15 blocks inside the society each get a fixed layout. Two towers
-// per block, side by side, with the rest of the block as garden. The plan's relationships are kept: the entrance and
-// the commercial plot to the north, the tower cluster in the middle, the club and pool to the south-east.
+// What is approximate: the towers' facades and balconies, and the exact positions of the towers. The gates' sandy walls,
+// portico, sign and terracotta cap come from the gate photo.
 //
-// The society has a boundary wall with gaps where the streets cross it, and one gate on the north side (the photo gate).
-// The clubhouse is walk-in. The player starts in the living garden.
+// The society has a boundary wall with gaps where the streets cross it, and three gates. The clubhouse is walk-in.
+// The player starts in the living garden.
 
-export const SOCIETY_BLOCKS = [];          // [i, j] of the 15 blocks: i = 1..3 (west to east), j = 0..4 (north to south)
-for (let i = 1; i <= 3; i++) for (let j = 0; j <= 4; j++) SOCIETY_BLOCKS.push([i, j]);
-export const SOCIETY_START = { x: 210, z: 137 };   // the living garden's round walk (the garden runs z 130..150)
-// the wall lines sit on the block edges, about 3 m from the road edges, so that cars on the kerb do not hit them
-const BOUNDARY = { x0: 69, x1: 231, z0: 8.5, z1: 291, t: 0.6, h: 1.6 };
-const GATE_CX = 150;                       // the north gate, passage 4 m wide at x 148..152
+export const SOCIETY_BLOCKS = [];          // [i, j] of the 55 blocks: i = 1..5 (west to east), j = 0..10 (north to south)
+for (let i = 1; i <= 5; i++) for (let j = 0; j <= 10; j++) SOCIETY_BLOCKS.push([i, j]);
+export const SOCIETY_START = { x: 210, z: 137 };   // the living garden's octagonal walk (the garden runs z 130..150)
+// the wall lines sit on the block edges, about 1.5 m outside them, so that cars on the kerb do not hit them
+const BOUNDARY = { x0: 69, x1: 351, z0: -111.5, z1: 531, t: 0.6, h: 1.6 };   // the township: 300 m by 660 m
+const GATES = [                              // the gates: Carnesia on the west wall at the north-west (the photo's top-left),
+  { side: 'W', at: -30, name: 'CARNESIA' },           // Zinnia and Paeonia on the south wall
+  { side: 'S', at: 90, name: 'ZINNIA' }, { side: 'S', at: 270, name: 'PAEONIA' },
+];
+const ZO = -2;                              // the row j = 0 starts at z = -120 (the grid's rows run from -120)
 
 // [a0, a1] pieces of [a, b] that are not inside any of the gaps
 function segs(a, b, gaps) {
@@ -45,6 +51,39 @@ function roundedRect(hw, hd, r) {
   s.lineTo(-hw + r, hd); s.quadraticCurveTo(-hw, hd, -hw, hd - r);
   s.lineTo(-hw, -hd + r); s.quadraticCurveTo(-hw, -hd, -hw + r, -hd);
   return s;
+}
+
+// A regular polygon with n sides and outer radius R, centred on the origin, from the angle rot. Used in place of circles.
+function polyPath(path, R, n, rot = 0) {
+  for (let k = 0; k < n; k++) {
+    const a = rot + (k / n) * Math.PI * 2;
+    if (k === 0) path.moveTo(Math.cos(a) * R, Math.sin(a) * R); else path.lineTo(Math.cos(a) * R, Math.sin(a) * R);
+  }
+  path.closePath();
+  return path;
+}
+
+// An n-point star, centred on the origin: outer radius R, inner radius r, one point up. Used for the medallions.
+function starPath(path, R, r, n) {
+  for (let k = 0; k < n * 2; k++) {
+    const a = Math.PI / 2 + (k / (n * 2)) * Math.PI * 2, rad = k % 2 === 0 ? R : r;
+    if (k === 0) path.moveTo(Math.cos(a) * rad, Math.sin(a) * rad); else path.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+  }
+  path.closePath();
+  return path;
+}
+
+// The pool's outline, centred on the origin: two long straight sides (28 m) and a rounded end at each side, 4 m out.
+// pad grows the outline evenly, for the coping around the water.
+function poolPath(path, pad) {
+  const E = 14 + pad, H = 4 + pad, L = 18 + pad;
+  path.moveTo(-E, -H); path.lineTo(E, -H);
+  path.bezierCurveTo(E + 2.5, -H, L, -H * 0.55, L, 0);
+  path.bezierCurveTo(L, H * 0.55, E + 2.5, H, E, H);
+  path.lineTo(-E, H);
+  path.bezierCurveTo(-E - 2.5, H, -L, H * 0.55, -L, 0);
+  path.bezierCurveTo(-L, -H * 0.55, -E - 2.5, -H, -E, -H);
+  return path;
 }
 
 // The outline of a rounded rectangle, anticlockwise. If jamb > 0, two points on the top edge (x = +-jamb) make a door gap.
@@ -105,6 +144,22 @@ export function buildSociety(scene, C) {
   const balGeo = new THREE.BoxGeometry(2.2, 0.22, 1.1);
   const colGeo = new THREE.CylinderGeometry(0.42, 0.46, 5.5, 8);   // eight sides, not round
   const m4 = new THREE.Matrix4(), quat = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
+  // the colonial arch: a dark door-sized opening, 1.2 m wide and 2.2 m tall, with a round top (the base arcade of every tower)
+  const archShape = new THREE.Shape();
+  { const w = 0.6, hh = 1.6; archShape.moveTo(-w, 0); archShape.lineTo(w, 0); archShape.lineTo(w, hh); archShape.absarc(0, hh, w, 0, Math.PI, false); archShape.lineTo(-w, 0); }
+  const archGeo = new THREE.ShapeGeometry(archShape);
+  const archMat = new THREE.MeshStandardMaterial({ color: 0x4d4236, roughness: 0.95, side: THREE.DoubleSide });
+  // the mosaic of the pool: 12.5 cm tiles in blue with pale grout, one repeat to the metre, so any outline can take it
+  const mosaic = () => {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d');
+    g.fillStyle = '#1f8fbf'; g.fillRect(0, 0, 64, 64);
+    g.strokeStyle = '#9ad9ee'; g.lineWidth = 2;
+    for (let i = 0; i <= 64; i += 8) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 64); g.moveTo(0, i); g.lineTo(64, i); g.stroke(); }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    return new THREE.MeshStandardMaterial({ map: t, roughness: 0.12, metalness: 0.05 });
+  };
 
   // helpers
   const flatAt = (x0, x1, z0, z1, mat, y) => {
@@ -131,45 +186,77 @@ export function buildSociety(scene, C) {
   const wall = (x0, x1, z0, z1, h, mat) => { addBox(x0, x1, z0, z1, h, mat); solids.push({ x0, x1, z0, z1, h }); };
   const lampPts = [];
   const lamp = (x, z) => { lampPts.push([x, z]); };
-  const block = (i, j) => ({ x0: STEP * i + INSET, x1: STEP * (i + 1) - INSET, z0: STEP * j + INSET, z1: STEP * (j + 1) - INSET });
+  const block = (i, j) => ({ x0: STEP * i + INSET, x1: STEP * (i + 1) - INSET, z0: STEP * (j + ZO) + INSET, z1: STEP * (j + ZO + 1) - INSET });
+  // a box from y0 to y1 with its four vertical corners cut at 45 degrees (c metres), so nothing here is a plain box. Its
+  // side texture coordinates are in metres, so a texture for it repeats once per metre of its tile size.
+  const chamfer = (x0, x1, z0, z1, y0, y1, c, mat) => {
+    const cc = Math.max(0.1, Math.min(c, (x1 - x0) / 2 - 0.1, (z1 - z0) / 2 - 0.1));
+    const s = new THREE.Shape();
+    s.moveTo(x0 + cc, z0); s.lineTo(x1 - cc, z0); s.lineTo(x1, z0 + cc); s.lineTo(x1, z1 - cc);
+    s.lineTo(x1 - cc, z1); s.lineTo(x0 + cc, z1); s.lineTo(x0, z1 - cc); s.lineTo(x0, z0 + cc);
+    const m = new THREE.Mesh(new THREE.ExtrudeGeometry(s, { depth: y1 - y0, bevelEnabled: false }), mat);
+    m.rotation.x = Math.PI / 2; m.position.y = y1;   // the shape's y becomes z, and the extrusion runs down from y1 to y0
+    m.castShadow = true; m.receiveShadow = true; scene.add(m);
+    return m;
+  };
   // a flat-roofed block, with a band of dark glass along the top
   const plainBlock = (x0, x1, z0, z1, h, mat, glass) => {
-    addBox(x0, x1, z0, z1, h, mat);
+    chamfer(x0, x1, z0, z1, 0, h, 1.2, mat);
     solids.push({ x0, x1, z0, z1, h });
-    if (glass) addBox(x0 - 0.3, x1 + 0.3, z0 - 0.3, z1 + 0.3, 1.0, glassDark).position.y = h - 0.5;
+    if (glass) chamfer(x0 - 0.3, x1 + 0.3, z0 - 0.3, z1 + 0.3, h - 1.0, h, 1.5, glassDark);
   };
-  // a tower: sandy walls with the window texture, a balcony on every face of every floor, a parapet and a penthouse
-  const tower = (x0, x1, z0, z1, h) => {
-    const wallMat = new THREE.MeshStandardMaterial({
-      map: tiled(facade, Math.max(1, (x1 - x0) / 3.5), Math.max(1, h / 3.2)), color: 0xd8c39d, roughness: 0.85,
-    });
-    addBox(x0, x1, z0, z1, h, wallMat);
+  // a tower: textured paint (sand, cream, ochre or stone, one per tower), its corners cut, a colonial arcade of arches on
+  // the first storey, a balcony on every face of every floor, a cornice under the parapet, and a penthouse
+  const TONES = [0xd8c39d, 0xe6d8bc, 0xd2b58a, 0xcdbfa6];
+  const CUT = 2.0;   // the corner cut of a tower, in metres
+  // opt.floors sets the storeys (33 for the plan's towers), and opt.balconies: false leaves the balconies off (the filler)
+  const tower = (x0, x1, z0, z1, h, opt = {}) => {
+    const tone = TONES[Math.floor(Math.abs(x0 * 7.3 + z0 * 3.1)) % TONES.length];
+    const wallMat = new THREE.MeshStandardMaterial({ map: tiled(facade, 1 / 3.5, 1 / 3.2), color: tone, roughness: 0.85 });
+    chamfer(x0, x1, z0, z1, 0, h, CUT, wallMat);
     solids.push({ x0, x1, z0, z1, h });
-    addBox(x0 - 0.3, x1 + 0.3, z0 - 0.3, z1 + 0.3, 1.0, glassDark).position.y = h - 0.5;
+    // the flat part of each face, between the corner cuts: the arches and balconies go on these
+    const cc = Math.max(0.1, Math.min(CUT, (x1 - x0) / 2 - 0.1, (z1 - z0) / 2 - 0.1));
+    const fx0 = x0 + cc, fx1 = x1 - cc, fz0 = z0 + cc, fz1 = z1 - cc;
+    const arches = [], archX = Math.max(1, Math.floor((fx1 - fx0) / 3.4)), archZ = Math.max(1, Math.floor((fz1 - fz0) / 3.4));
+    for (let k = 0; k < archX; k++) { const x = fx0 + (k + 0.5) * (fx1 - fx0) / archX; arches.push([x, z0 - 0.05, Math.PI], [x, z1 + 0.05, 0]); }
+    for (let k = 0; k < archZ; k++) { const z = fz0 + (k + 0.5) * (fz1 - fz0) / archZ; arches.push([x0 - 0.05, z, -Math.PI / 2], [x1 + 0.05, z, Math.PI / 2]); }
+    const archInst = new THREE.InstancedMesh(archGeo, archMat, arches.length);
+    arches.forEach(([ax, az, turn], n) => {
+      quat.setFromAxisAngle(up, turn);
+      m4.compose(new THREE.Vector3(ax, 0.4, az), quat, one);
+      archInst.setMatrixAt(n, m4);
+    });
+    archInst.receiveShadow = true; scene.add(archInst);
+    chamfer(x0 - 0.5, x1 + 0.5, z0 - 0.5, z1 + 0.5, h, h + 0.55, CUT + 0.5, cream);   // the cornice: a crown under the parapet
+    chamfer(x0 - 0.3, x1 + 0.3, z0 - 0.3, z1 + 0.3, h - 1.0, h, CUT + 0.3, glassDark);
     const bal = [];
-    const floors = Math.floor(h / 3.1);
-    const nx = Math.max(1, Math.floor((x1 - x0) / 3.5)), nz = Math.max(1, Math.floor((z1 - z0) / 3.5));
+    const floors = opt.floors || 33;   // G+32: 33 storeys from the ground to the top, for the plan's towers
+    const pitch = h / floors;
+    const nx = Math.max(1, Math.floor((fx1 - fx0) / 3.5)), nz = Math.max(1, Math.floor((fz1 - fz0) / 3.5));
     for (let f = 1; f < floors; f++) {
-      const y = f * 3.1 + 0.2;
+      const y = f * pitch + 0.2;
       for (let k = 0; k < nx; k++) {
-        const x = x0 + (k + 0.5) * (x1 - x0) / nx;
+        const x = fx0 + (k + 0.5) * (fx1 - fx0) / nx;
         bal.push([x, y, z0 - 0.55, 0], [x, y, z1 + 0.55, 0]);
       }
       for (let k = 0; k < nz; k++) {
-        const z = z0 + (k + 0.5) * (z1 - z0) / nz;
+        const z = fz0 + (k + 0.5) * (fz1 - fz0) / nz;
         bal.push([x0 - 0.55, y, z, Math.PI / 2], [x1 + 0.55, y, z, Math.PI / 2]);
       }
     }
-    const inst = new THREE.InstancedMesh(balGeo, cream, bal.length);
-    bal.forEach(([bx, by, bz, turn], n) => {
-      quat.setFromAxisAngle(up, turn);
-      m4.compose(new THREE.Vector3(bx, by, bz), quat, one);
-      inst.setMatrixAt(n, m4);
-    });
-    inst.castShadow = true; scene.add(inst);
-    addBox(x0 + 0.4, x1 - 0.4, z0 + 0.4, z1 - 0.4, 1.6, trim).position.y = h + 0.8;
+    if (opt.balconies !== false) {
+      const inst = new THREE.InstancedMesh(balGeo, cream, bal.length);
+      bal.forEach(([bx, by, bz, turn], n) => {
+        quat.setFromAxisAngle(up, turn);
+        m4.compose(new THREE.Vector3(bx, by, bz), quat, one);
+        inst.setMatrixAt(n, m4);
+      });
+      inst.castShadow = true; scene.add(inst);
+    }
+    chamfer(x0 + 0.4, x1 - 0.4, z0 + 0.4, z1 - 0.4, h, h + 1.6, CUT - 0.4, trim);   // the trim band
     const qx = (x1 - x0) * 0.25, qz = (z1 - z0) * 0.25;
-    addBox(x0 + qx, x1 - qx, z0 + qz, z1 - qz, 3.5, terracotta).position.y = h + 3.35;
+    chamfer(x0 + qx, x1 - qx, z0 + qz, z1 - qz, h + 1.6, h + 5.1, 1.2, terracotta);   // the penthouse
   };
   // a walk-in building: a rounded wall ring with a door, a flat roof, a lobby with a floor and ceiling, and a desk
   const walkBuilding = (x, z, hw, hd, r, t, jamb, h, face, lobbyH, wallMat) => {
@@ -219,102 +306,99 @@ export function buildSociety(scene, C) {
 
   // ---- the boundary wall: the street crossings are gaps in it, and the north side has the gate passage
   const B = BOUNDARY;
-  const roadZ = [60, 120, 180, 240], roadX = [120, 180];
-  for (const [z0, z1] of segs(B.z0, B.z1, roadZ.map((z) => [z - 6, z + 6]))) {
-    wall(B.x0, B.x0 + B.t, z0, z1, B.h, cream);
-    wall(B.x1 - B.t, B.x1, z0, z1, B.h, cream);
-  }
-  for (const [x0, x1] of segs(B.x0, B.x1, [...roadX.map((x) => [x - 6, x + 6]), [GATE_CX - 7, GATE_CX + 7]])) {
-    wall(x0, x1, B.z0, B.z0 + B.t, B.h, cream);
-  }
-  for (const [x0, x1] of segs(B.x0, B.x1, roadX.map((x) => [x - 6, x + 6]))) {
-    wall(x0, x1, B.z1 - B.t, B.z1, B.h, cream);
-  }
+  const roadZ = [-60, 0, 60, 120, 180, 240, 300, 360, 420, 480], roadX = [120, 180, 240, 300];
+  const streetZ = roadZ.map((z) => [z - 6, z + 6]), streetX = roadX.map((x) => [x - 6, x + 6]);
+  const westGap = GATES.filter((g) => g.side === 'W').map((g) => [g.at - 7, g.at + 7]);
+  const southGap = GATES.filter((g) => g.side === 'S').map((g) => [g.at - 7, g.at + 7]);
+  for (const [z0, z1] of segs(B.z0, B.z1, [...streetZ, ...westGap])) wall(B.x0, B.x0 + B.t, z0, z1, B.h, cream);
+  for (const [z0, z1] of segs(B.z0, B.z1, streetZ)) wall(B.x1 - B.t, B.x1, z0, z1, B.h, cream);
+  for (const [x0, x1] of segs(B.x0, B.x1, streetX)) wall(x0, x1, B.z0, B.z0 + B.t, B.h, cream);
+  for (const [x0, x1] of segs(B.x0, B.x1, [...streetX, ...southGap])) wall(x0, x1, B.z1 - B.t, B.z1, B.h, cream);
 
-  // ---- the gate (from the photo): a sandy portico with a passage, four columns in front, a stepped top with the name on
-  // a cream sign, and a terracotta cap. It stands against the north wall.
-  const gz0 = B.z0 + B.t, gz1 = gz0 + 4, cx = GATE_CX;
-  boxAt(cx - 7, cx - 2, 0, 5.5, gz0, gz1, sandy); solidBox(cx - 7, cx - 2, gz0, gz1, 5.5);
-  boxAt(cx + 2, cx + 7, 0, 5.5, gz0, gz1, sandy); solidBox(cx + 2, cx + 7, gz0, gz1, 5.5);
-  boxAt(cx - 5, cx + 5, 5.5, 7.2, gz0 + 0.4, gz1, sandy);
-  boxAt(cx - 5.4, cx + 5.4, 7.2, 7.5, gz0 + 0.2, gz1 + 0.3, terracotta);
-  for (const colX of [cx - 5.6, cx - 2.4, cx + 2.4, cx + 5.6]) {
-    const col = new THREE.Mesh(colGeo, colMat);
-    col.position.set(colX, 2.75, gz0 - 0.5); col.castShadow = true; scene.add(col);
-    trees.push({ x: colX, z: gz0 - 0.5, r: 0.42 });
-  }
-  {
-    const sc = document.createElement('canvas');
-    sc.width = 1024; sc.height = 256;
-    const sg = sc.getContext('2d');
+  // the gates, each a sandy portico with a passage, four columns in front, a stepped top with the name on a cream sign,
+  // and a terracotta cap. The west gate stands against the west wall; the south gates against the south wall. Each
+  // portico is 4 m deep, on the inside of its wall.
+  const buildGate = (g) => {
+    const c = g.at;
+    const sign = document.createElement('canvas');
+    sign.width = 1024; sign.height = 256;
+    const sg = sign.getContext('2d');
     sg.fillStyle = '#efe2c4'; sg.fillRect(0, 0, 1024, 256);
     sg.fillStyle = '#7a5630'; sg.textAlign = 'center'; sg.textBaseline = 'middle';
     sg.font = 'bold 70px serif'; sg.fillText('PRATEEK GRAND', 512, 72);
-    sg.font = 'italic bold 120px serif'; sg.fillText('CARNESIA', 512, 186);
-    const signTex = new THREE.CanvasTexture(sc);
+    sg.font = 'italic bold 120px serif'; sg.fillText(g.name, 512, 186);
+    const signTex = new THREE.CanvasTexture(sign);
     signTex.colorSpace = THREE.SRGBColorSpace;
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(8, 2), new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.6, side: THREE.DoubleSide }));
-    sign.position.set(cx, 6.35, gz0 - 0.05); sign.rotation.y = Math.PI;   // it faces the road, to the north
-    scene.add(sign);
-  }
+    const signMat = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.6, side: THREE.DoubleSide });
+    if (g.side === 'W') {
+      const d0 = B.x0 + B.t, d1 = d0 + 4;   // the portico runs east from the wall
+      boxAt(d0, d1, 0, 5.5, c - 7, c - 2, sandy); solidBox(d0, d1, c - 7, c - 2, 5.5);
+      boxAt(d0, d1, 0, 5.5, c + 2, c + 7, sandy); solidBox(d0, d1, c + 2, c + 7, 5.5);
+      boxAt(d0, d1, 5.5, 7.2, c - 5, c + 5, sandy);
+      boxAt(d0 - 0.2, d1 + 0.3, 7.2, 7.5, c - 5.4, c + 5.4, terracotta);
+      for (const colZ of [c - 5.6, c - 2.4, c + 2.4, c + 5.6]) {
+        const col = new THREE.Mesh(colGeo, colMat);
+        col.position.set(d0 - 0.5, 2.75, colZ); col.castShadow = true; scene.add(col);
+        trees.push({ x: d0 - 0.5, z: colZ, r: 0.42 });
+      }
+      const sign3 = new THREE.Mesh(new THREE.PlaneGeometry(8, 2), signMat);
+      sign3.position.set(d0 - 0.05, 6.35, c); sign3.rotation.y = -Math.PI / 2;   // it faces the road, to the west
+      scene.add(sign3);
+      return;
+    }
+    const north = g.side === 'N';
+    const d0 = north ? B.z0 + B.t : B.z1 - B.t - 4, d1 = d0 + 4;
+    boxAt(c - 7, c - 2, 0, 5.5, d0, d1, sandy); solidBox(c - 7, c - 2, d0, d1, 5.5);
+    boxAt(c + 2, c + 7, 0, 5.5, d0, d1, sandy); solidBox(c + 2, c + 7, d0, d1, 5.5);
+    boxAt(c - 5, c + 5, 5.5, 7.2, d0 + 0.4, d1, sandy);
+    boxAt(c - 5.4, c + 5.4, 7.2, 7.5, d0 + 0.2, d1 + 0.3, terracotta);
+    for (const colX of [c - 5.6, c - 2.4, c + 2.4, c + 5.6]) {
+      const col = new THREE.Mesh(colGeo, colMat);
+      const colZ = north ? d0 - 0.5 : d1 + 0.5;
+      col.position.set(colX, 2.75, colZ); col.castShadow = true; scene.add(col);
+      trees.push({ x: colX, z: colZ, r: 0.42 });
+    }
+    const sign2 = new THREE.Mesh(new THREE.PlaneGeometry(8, 2), signMat);
+    sign2.position.set(c, 6.35, north ? d0 - 0.05 : d1 + 0.05); sign2.rotation.y = north ? Math.PI : 0;
+    scene.add(sign2);
+  };
+  for (const g of GATES) buildGate(g);
 
-  // ---- column i1 (west)
-  {   // the school: a 9 m block, with its field to the south
+  // ---- column i1 (west): the commercial strip along the north, and the rest is generic (below)
+  {   // the commercial strip: an 18 m block with a band of dark glass
     const b = block(1, 0);
-    plainBlock(b.x0 + 2, b.x1 - 2, b.z0 + 2, b.z0 + 26, 9, school, false);
-    lawn(b.x0, b.x1, b.z0 + 27, b.z1);
-    tree(b.x0 + 4, b.z1 - 4); tree(b.x1 - 4, b.z1 - 4);
-    lamp(b.x0 + 2, b.z1 - 2);
-  }
-  {   // the sports field: a tennis court and lawn
-    const b = block(1, 1);
-    court(b.x0 + 12, b.x0 + 28, b.z0 + 10, b.z0 + 22);
-    tree(b.x0 + 4, b.z0 + 4); tree(b.x1 - 4, b.z1 - 4); tree(b.x1 - 4, b.z0 + 4);
-    lamp(b.x0 + 2, b.z1 - 2); lamp(b.x1 - 2, b.z0 + 2);
-  }
-  for (const j of [2, 3, 4]) {   // open parks: lawns with trees
-    const b = block(1, j);
-    tree(b.x0 + 5, b.z0 + 5); tree(b.x1 - 5, b.z0 + 5); tree(b.x0 + 5, b.z1 - 5); tree(b.x1 - 5, b.z1 - 5);
-    tree(b.x0 + 20, b.z0 + 20);
-    lamp(b.x1 - 2, b.z0 + 20);
+    plainBlock(b.x0 + 2, b.x1 - 2, b.z0 + 2, b.z1 - 2, 18, commercial, true);
+    lamp(b.x0 + 1, b.z1 - 1);
   }
 
   // ---- column i2 (middle)
-  {   // the entrance gardens: a path from the gate, a round fountain, trees
+  {   // the commercial strip, the middle block
     const b = block(2, 0);
-    paved(GATE_CX - 1.2, GATE_CX + 1.2, B.z0 + B.t + 4, b.z1);
-    lawn(b.x0, b.x1, b.z0, b.z1 - 0);
-    const fountain = new THREE.Mesh(new THREE.CircleGeometry(3.5, 48), poolMat);
-    fountain.rotation.x = -Math.PI / 2; fountain.position.set(GATE_CX, 0.09, 34); fountain.receiveShadow = true; scene.add(fountain);
-    const coping = new THREE.Mesh(new THREE.TorusGeometry(3.6, 0.3, 10, 48), cream);
-    coping.rotation.x = Math.PI / 2; coping.position.set(GATE_CX, 0.3, 34); coping.castShadow = true; scene.add(coping);
-    tree(b.x0 + 5, b.z0 + 9); tree(b.x1 - 5, b.z0 + 9); tree(b.x0 + 5, b.z1 - 5); tree(b.x1 - 5, b.z1 - 5);
-    lamp(GATE_CX - 5, 16); lamp(GATE_CX + 5, 16);
+    plainBlock(b.x0 + 2, b.x1 - 2, b.z0 + 2, b.z1 - 2, 18, commercial, true);
+    lamp(b.x0 + 1, b.z1 - 1);
   }
-  {   // two towers, side by side
-    const b = block(2, 1);
-    tower(b.x0 + 2, b.x0 + 20, 78, 102, 96);   // B-12
-    tower(b.x0 + 22, b.x0 + 38, 78, 102, 96);  // B-11
-    tree(b.x0 + 2, b.z1 - 2); tree(b.x1 - 2, b.z1 - 2);
-    lamp(b.x0 + 2, b.z0 + 3); lamp(b.x1 - 2, b.z0 + 3);
+  {   // the sunken garden with an amphitheatre (steps down to the north), with trees
+    const b = block(2, 10);
+    for (let s = 0; s < 3; s++) boxAt(b.x0 + 6, b.x1 - 6, 0, 0.3 * (s + 1), b.z0 + 2 + s * 2, b.z0 + 4 + s * 2, cream);
+    tree(b.x0 + 6, b.z0 + 14); tree(b.x1 - 6, b.z0 + 14);
+    lamp(b.x0 + 2, b.z0 + 14);
   }
-  {   // a tennis court and two towers
-    const b = block(2, 2);
-    court(b.x0 + 4, b.x0 + 20, b.z0 + 2, b.z0 + 12);
-    tower(b.x0 + 2, b.x0 + 20, b.z0 + 16, b.z0 + 38, 96);   // B-6
-    tower(b.x0 + 22, b.x0 + 38, b.z0 + 16, b.z0 + 38, 96);  // B-5
-    lamp(b.x1 - 2, b.z0 + 6);
-  }
-  {   // two towers, and trees along the south side
-    const b = block(2, 3);
-    tower(b.x0 + 2, b.x0 + 20, b.z0 + 4, b.z0 + 26, 96);    // B-4
-    tower(b.x0 + 22, b.x0 + 38, b.z0 + 4, b.z0 + 26, 96);   // B-3
-    tree(b.x0 + 5, b.z1 - 3); tree(b.x1 - 5, b.z1 - 3);
-    lamp(b.x0 + 2, b.z1 - 2);
-  }
-  {   // the play park: a sandpit, a swing set and a slide, with trees and a lamp
+  {   // the play park, as in the club's aerials: a coloured rubber surface, a climbing tower in red, blue and yellow with a
+      // slide, a swing set, trees and a lamp
     const b = block(2, 4);
-    flatAt(b.x0 + 4, b.x0 + 18, b.z0 + 6, b.z0 + 18, sandPit, 0.07);
+    const rc = document.createElement('canvas'); rc.width = rc.height = 256;
+    const rg = rc.getContext('2d');
+    const rubber = ['#d94a3d', '#2f7fc1', '#f0c040', '#3f9c5a'];
+    for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { rg.fillStyle = rubber[(i + j) % 4]; rg.fillRect(i * 32, j * 32, 32, 32); }
+    const rubTex = new THREE.CanvasTexture(rc); rubTex.colorSpace = THREE.SRGBColorSpace;
+    flatAt(b.x0 + 4, b.x0 + 18, b.z0 + 6, b.z0 + 18, new THREE.MeshStandardMaterial({ map: rubTex, roughness: 0.9 }), 0.07);
+    const playBlue = new THREE.MeshStandardMaterial({ color: 0x2f7fc1, roughness: 0.6 });
+    const tx = b.x0 + 11, tz = b.z0 + 12;   // the climbing tower: a red base, a blue platform, a yellow ladder and slide
+    boxAt(tx - 2, tx + 2, 0, 1.5, tz - 2, tz + 2, playRed);
+    boxAt(tx - 2.4, tx + 2.4, 1.5, 1.7, tz - 2.4, tz + 2.4, playBlue);
+    boxAt(tx - 0.8, tx + 0.8, 0, 1.7, tz - 2.5, tz - 2.3, playYellow);
+    const slide = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.08, 0.8), playYellow);
+    slide.position.set(tx + 3.6, 0.85, tz); slide.rotation.z = -0.42; slide.castShadow = true; scene.add(slide);
     playSet(b.x1 - 9, b.z0 + 12);
     tree(b.x0 + 4, b.z1 - 4); tree(b.x1 - 4, b.z1 - 4);
     lamp(b.x1 - 2, b.z1 - 2);
@@ -326,42 +410,311 @@ export function buildSociety(scene, C) {
     plainBlock(b.x0 + 2, b.x1 - 2, b.z0 + 2, b.z1 - 2, 18, commercial, true);
     lamp(b.x0 + 1, b.z1 - 1);
   }
-  {   // the sunken garden with an amphitheatre (steps down to the north), and two towers
-    const b = block(3, 1);
-    for (let s = 0; s < 3; s++) boxAt(b.x0 + 6, b.x1 - 6, 0, 0.3 * (s + 1), b.z0 + 2 + s * 2, b.z0 + 4 + s * 2, cream);
-    tree(b.x0 + 6, b.z0 + 14); tree(b.x1 - 6, b.z0 + 14);
-    tower(b.x0 + 2, b.x0 + 21, b.z0 + 20, b.z0 + 38, 100);   // BI-10
-    tower(b.x0 + 22, b.x0 + 38, b.z0 + 20, b.z0 + 38, 100);  // BI-9
-    lamp(b.x0 + 2, b.z0 + 14);
-  }
-  {   // the living garden: a round walk (the start point is in its middle), trees and lamps. Two towers to the south.
-    const b = block(3, 2);
-    const ring = new THREE.Mesh(new THREE.RingGeometry(4.2, 5.2, 48), pathMat);
-    ring.rotation.x = -Math.PI / 2; ring.position.set(SOCIETY_START.x, 0.07, SOCIETY_START.z); ring.receiveShadow = true; scene.add(ring);
-    tree(b.x0 + 6, b.z0 + 6); tree(b.x1 - 6, b.z0 + 6); tree(b.x0 + 6, b.z0 + 15); tree(b.x1 - 6, b.z0 + 15);
+  {   // the living garden: an octagonal walk (the start point is in its middle), trees and lamps. The player starts here.
+    const b = block(3, 4);
+    const walk = polyPath(new THREE.Shape(), 5.2, 8, Math.PI / 8);
+    walk.holes.push(polyPath(new THREE.Path(), 4.2, 8, Math.PI / 8));
+    flatShape(walk, SOCIETY_START.x, 0.07, SOCIETY_START.z, pathMat, true);
+    tree(b.x0 + 6, b.z0 + 6); tree(b.x1 - 6, b.z0 + 6); tree(b.x0 + 6, b.z1 - 6); tree(b.x1 - 6, b.z1 - 6);
     lamp(SOCIETY_START.x - 7, SOCIETY_START.z); lamp(SOCIETY_START.x + 7, SOCIETY_START.z - 4);
-    tower(b.x0 + 2, b.x0 + 21, b.z0 + 22, b.z0 + 38, 100);   // BI-7
-    tower(b.x0 + 22, b.x0 + 38, b.z0 + 22, b.z0 + 38, 100);  // BI-8
   }
-  {   // the club: a walk-in clubhouse, with the pool and the party lawn in front (to the south)
-    const b = block(3, 3);
-    walkBuilding(b.x0 + 20, b.z0 + 6.5, 19.5, 5.5, 1.2, 0.5, 1.0, 9, 1, 4.0, cream);
-    paved(b.x0 + 4, b.x1 - 4, b.z0 + 12.5, b.z1 - 4);   // the pool deck
-    flatAt(b.x0 + 6, b.x0 + 24, b.z0 + 14, b.z0 + 21, poolMat, 0.09);
-    const cz = b.z0 + 14, ch = 0.12;   // the coping: four thin cream edges round the pool
-    boxAt(b.x0 + 5.6, b.x0 + 24.4, 0, ch, cz - 0.4, cz, cream);
-    boxAt(b.x0 + 5.6, b.x0 + 24.4, 0, ch, cz + 7, cz + 7.4, cream);
-    boxAt(b.x0 + 5.6, b.x0 + 6, 0, ch, cz, cz + 7, cream);
-    boxAt(b.x0 + 24, b.x0 + 24.4, 0, ch, cz, cz + 7, cream);
-    lawn(b.x0 + 6, b.x1 - 6, b.z1 - 10, b.z1 - 2);   // the party lawn
+  {   // the club, as in the club photos: a white colonnade of round arches along the pool, a balustrade with medallions
+      // on top and the club's name on the frieze; behind it a hall with a red-tiled hip roof and tall arched windows;
+      // a blue mosaic pool with a steel rail, red loungers, and topiary in white planters. The hall, its door and the
+      // footprint are unchanged, and the colonnade's piers are solid (the arches are open).
+    const b = block(3, 2);
+    const hx = b.x0 + 20;                                   // the hall's centre; its door faces the pool (south)
+    walkBuilding(hx, b.z0 + 6.5, 19.5, 5.5, 1.2, 0.5, 1.0, 9, 1, 4.0, cream);
+    const place = (geo, mat, pts) => {
+      const inst = new THREE.InstancedMesh(geo, mat, pts.length);
+      pts.forEach(([x, y, z, turn = 0], n) => {
+        quat.setFromAxisAngle(up, turn);
+        m4.compose(new THREE.Vector3(x, y, z), quat, one);
+        inst.setMatrixAt(n, m4);
+      });
+      inst.castShadow = true; inst.receiveShadow = true; scene.add(inst);
+    };
+    // a hip roof: four slopes meeting at a ridge, with its eaves at ye and the ridge at yr
+    const roofMat = new THREE.MeshStandardMaterial({ color: 0xa34a2f, roughness: 0.75, side: THREE.DoubleSide });
+    const hip = (x0, x1, z0, z1, ye, yr) => {
+      const D = z1 - z0, xc = (x0 + x1) / 2, zc = (z0 + z1) / 2, rx = Math.max(0, (x1 - x0) / 2 - D / 2);
+      const A = [x0, ye, z0], B = [x1, ye, z0], C = [x1, ye, z1], Dn = [x0, ye, z1], R1 = [xc - rx, yr, zc], R2 = [xc + rx, yr, zc];
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute([A, B, R2, A, R2, R1, C, Dn, R1, C, R1, R2, Dn, A, R1, B, C, R2].flat(), 3));
+      g.computeVertexNormals();
+      const m = new THREE.Mesh(g, roofMat); m.castShadow = true; m.receiveShadow = true; scene.add(m);
+    };
+    hip(214, 230, b.z0 + 0.5, b.z0 + 12.5, 9, 12.6);
+
+    // tall arched windows in the hall's south wall (the arch shape, tall and narrow)
+    const tall = new THREE.Shape();
+    { const w = 1.0, hh = 4.0; tall.moveTo(-w, 0); tall.lineTo(w, 0); tall.lineTo(w, hh); tall.absarc(0, hh, w, 0, Math.PI, false); tall.lineTo(-w, 0); }
+    place(new THREE.ShapeGeometry(tall), glassDark, [[hx + 7, 1.0, b.z0 + 12.04], [hx + 13, 1.0, b.z0 + 12.04]]);
+
+    // the colonnade: a 1.2 m thick wall of round arches, 4.2 m high, 4 m between arch centres, one arch on the door
+    const AZ0 = b.z0 + 14, AT = 1.2, AH = 4.2, AX0 = b.x0 + 0.6, AX1 = b.x1 - 0.6;
+    const opens = [];
+    for (let k = -4; k <= 4; k++) opens.push(hx + 4 * k);
+    const colShape = new THREE.Shape();
+    colShape.moveTo(AX0, 0); colShape.lineTo(AX1, 0); colShape.lineTo(AX1, AH); colShape.lineTo(AX0, AH); colShape.lineTo(AX0, 0);
+    for (const cx of opens) {
+      const hole = new THREE.Path(), w = 1.1, sp = 2.6;
+      hole.moveTo(cx - w, 0.15); hole.lineTo(cx - w, sp); hole.absarc(cx, sp, w, Math.PI, 0, true); hole.lineTo(cx + w, 0.15); hole.closePath();
+      colShape.holes.push(hole);
+    }
+    const colonnade = new THREE.Mesh(new THREE.ExtrudeGeometry(colShape, { depth: AT, bevelEnabled: false, curveSegments: 12 }), cream);
+    colonnade.position.z = AZ0; colonnade.castShadow = true; colonnade.receiveShadow = true; scene.add(colonnade);
+    const piers = [[AX0, opens[0] - 1.1]];                  // the solid parts between the arches
+    for (let k = 0; k + 1 < opens.length; k++) piers.push([opens[k] + 1.1, opens[k + 1] - 1.1]);
+    piers.push([opens[opens.length - 1] + 1.1, AX1]);
+    for (const [p0, p1] of piers) solidBox(p0, p1, AZ0, AZ0 + AT, AH);
+    // the cornice, the balustrade and its top rail, the star medallions on the piers, and the name on the frieze
+    boxAt(AX0, AX1, AH, AH + 0.12, AZ0 - 0.05, AZ0 + AT + 0.1, cream);
+    const balusters = [];
+    for (let x = AX0 + 0.2; x <= AX1 - 0.2; x += 0.4) balusters.push([x, AH + 0.57, AZ0 + AT / 2]);
+    place(new THREE.BoxGeometry(0.14, 0.9, 0.14), cream, balusters);
+    boxAt(AX0, AX1, AH + 0.95, AH + 1.07, AZ0 - 0.02, AZ0 + AT + 0.02, cream);
+    place(new THREE.ShapeGeometry(starPath(new THREE.Shape(), 0.55, 0.36, 4)), trim, opens.slice(0, -1).map((cx) => [cx + 2, 3.2, AZ0 + AT + 0.02]));
+    const signC = document.createElement('canvas'); signC.width = 1024; signC.height = 56;
+    const sg = signC.getContext('2d');
+    sg.fillStyle = '#efe6d2'; sg.fillRect(0, 0, 1024, 56);
+    sg.fillStyle = '#4b3b2c'; sg.font = 'bold 34px serif'; sg.textAlign = 'center'; sg.textBaseline = 'middle';
+    sg.fillText('THE CLUB - Cabanas & Pergolas', 512, 29);
+    const signTex = new THREE.CanvasTexture(signC); signTex.colorSpace = THREE.SRGBColorSpace;
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 0.4), new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.6 }));
+    sign.position.set(hx, 3.95, AZ0 + AT + 0.03); scene.add(sign);
+    // the glass-tiled arch windows of the colonnade's back wall are the tall windows above
+
+    // the pool deck, and the pool: a free-form outline with a rounded end at each side, a blue mosaic floor, and a cream
+    // coping that follows the same outline. The straight part is px0..px1 by pz0..pz1; the rail runs along its south edge.
+    paved(b.x0 + 4, b.x1 - 4, b.z0 + 12, b.z1 - 4);
+    const px0 = b.x0 + 6, px1 = b.x0 + 34, pz0 = b.z0 + 17, pz1 = b.z0 + 25;
+    const PC = { x: (px0 + px1) / 2, z: (pz0 + pz1) / 2 };
+    const pool = new THREE.Mesh(new THREE.ShapeGeometry(poolPath(new THREE.Shape(), 0)), mosaic());
+    pool.rotation.x = -Math.PI / 2; pool.position.set(PC.x, 0.09, PC.z); pool.receiveShadow = true; scene.add(pool);
+    const copeP = poolPath(new THREE.Shape(), 0.4);
+    copeP.holes.push(poolPath(new THREE.Path(), 0));
+    const cope = new THREE.Mesh(new THREE.ExtrudeGeometry(copeP, { depth: 0.12, bevelEnabled: false, curveSegments: 12 }), cream);
+    cope.rotation.x = -Math.PI / 2; cope.position.set(PC.x, 0, PC.z); cope.castShadow = true; cope.receiveShadow = true; scene.add(cope);
+    const rz = pz1 + 0.6;
+    boxAt(px0, px1, 0.95, 1.0, rz - 0.02, rz + 0.02, steel);
+    const rail = []; for (let x = px0; x <= px1; x += 2) rail.push([x, 0.475, rz]);
+    place(new THREE.BoxGeometry(0.05, 0.95, 0.05), steel, rail);
+
+    // red loungers along the pool's far side, and topiary in white planters
+    const redChair = new THREE.MeshStandardMaterial({ color: 0xd7372b, roughness: 0.6 });
+    const chairs = [196.5, 199.5, 202.5, 217.5, 220.5, 223.5].map((x) => [x, 0, pz1 + 2.2]);   // two groups, clear of the medallion
+    place(new THREE.BoxGeometry(0.6, 0.38, 1.0), redChair, chairs.map(([x, , z]) => [x, 0.19, z]));          // the base
+    place(new THREE.BoxGeometry(0.6, 0.08, 1.2), redChair, chairs.map(([x, , z]) => [x, 0.42, z]));          // the seat
+    place(new THREE.BoxGeometry(0.6, 0.6, 0.08), redChair, chairs.map(([x, , z]) => [x, 0.76, z - 0.56]));   // the back
+    const greenMat = new THREE.MeshStandardMaterial({ color: 0x3f7d3a, roughness: 0.9 });
+    const topX = [198, 204, 216, 222];   // along the south edge of the deck
+    place(new THREE.CylinderGeometry(0.5, 0.45, 0.6, 8), cream, topX.map((x) => [x, 0.3, 45.5]));   // an octagonal planter
+    place(new THREE.CylinderGeometry(0.05, 0.05, 1.3, 6), trim, topX.map((x) => [x, 1.25, 45.5]));
+    place(new THREE.ConeGeometry(0.55, 2.0, 7), greenMat, topX.map((x) => [x, 2.0, 45.5]));          // a clipped cone, not a ball
+
+    lawn(b.x0 + 6, b.x1 - 6, b.z1 - 4, b.z1 - 2);   // a strip of lawn; the deck fills the rest, with the medallion on it
     tree(b.x0 + 3, b.z1 - 3); tree(b.x1 - 3, b.z1 - 3);
     lamp(b.x0 + 4, b.z1 - 4); lamp(b.x1 - 4, b.z1 - 4);
   }
-  {   // the south-east towers: B-2 and B-1, side by side
-    const b = block(3, 4);
-    tower(b.x0 + 2, b.x0 + 21, b.z0 + 6, b.z0 + 26, 96);   // B-2
-    tower(b.x0 + 22, b.x0 + 38, b.z0 + 6, b.z0 + 26, 96);  // B-1
+  {   // the gym, in the west half of the club hall (oak floor, a mirror wall, cardio machines, benches, a cable machine and
+      // cove lights), and the pool area: the pool's rounded ends, lane lines, two star motifs, a glass rail, palms and hedges
+    const b = block(3, 2);
+    const put = (geo, mat, pts) => {
+      const inst = new THREE.InstancedMesh(geo, mat, pts.length);
+      pts.forEach(([x, y, z, ex = 0, ey = 0], n) => {
+        quat.setFromEuler(new THREE.Euler(ex, ey, 0, 'YXZ'));
+        m4.compose(new THREE.Vector3(x, y, z), quat, one);
+        inst.setMatrixAt(n, m4);
+      });
+      inst.castShadow = true; inst.receiveShadow = true; scene.add(inst);
+    };
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x2d3238, roughness: 0.5, metalness: 0.5 });
+    const blackMat = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.9 });
+
+    // the gym: the oak floor, the mirror wall on the north side, and the machines
+    const woodC = document.createElement('canvas'); woodC.width = 256; woodC.height = 256;
+    const wg = woodC.getContext('2d');
+    for (let i = 0; i < 8; i++) { wg.fillStyle = ['#b87f4c', '#a8703f', '#c08c57'][i % 3]; wg.fillRect(0, i * 32, 256, 32); }
+    wg.fillStyle = 'rgba(60,35,15,0.35)';
+    for (let i = 0; i < 8; i++) { wg.fillRect(0, i * 32, 256, 2); wg.fillRect((i * 97) % 256, i * 32, 2, 32); }
+    const woodTex = new THREE.CanvasTexture(woodC); woodTex.colorSpace = THREE.SRGBColorSpace;
+    const gymFloor = new THREE.Mesh(new THREE.PlaneGeometry(13.5, 9), new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.6 }));
+    gymFloor.rotation.x = -Math.PI / 2; gymFloor.position.set(198.25, 0.1, 16.5); gymFloor.receiveShadow = true; scene.add(gymFloor);
+    const mirror = new THREE.Mesh(new THREE.PlaneGeometry(12.5, 2.4), new THREE.MeshStandardMaterial({ color: 0xf2f7f9, metalness: 0.5, roughness: 0.06, envMapIntensity: 2 }));
+    mirror.position.set(198.25, 1.9, 11.56); scene.add(mirror);
+    const rackMat = new THREE.MeshStandardMaterial({ color: 0x5b6168, roughness: 0.5, metalness: 0.6 });
+    put(new THREE.BoxGeometry(12.5, 0.08, 0.5), rackMat, [[198.25, 0.5, 12.2], [198.25, 1.0, 12.2]]);
+    const dumbbells = [];
+    for (let x = 192.4; x <= 204.2; x += 0.42) { dumbbells.push([x, 0.63, 12.2]); dumbbells.push([x, 1.13, 12.2]); }
+    put(new THREE.BoxGeometry(0.36, 0.18, 0.18), blackMat, dumbbells);
+    // four treadmills facing the mirror: a frame, a belt, two uprights and a console
+    const T = 14.5, treadX = [193.2, 195.7, 198.2, 200.7];
+    put(new THREE.BoxGeometry(0.9, 0.22, 2.0), frameMat, treadX.map((x) => [x, 0.2, T]));
+    put(new THREE.BoxGeometry(0.78, 0.04, 1.7), blackMat, treadX.map((x) => [x, 0.33, T + 0.05]));
+    put(new THREE.BoxGeometry(0.1, 1.2, 0.1), frameMat, treadX.flatMap((x) => [[x - 0.36, 0.8, T - 1.1], [x + 0.36, 0.8, T - 1.1]]));
+    put(new THREE.BoxGeometry(0.7, 0.4, 0.1), blackMat, treadX.map((x) => [x, 1.35, T - 1.1]));
+    treadX.forEach((x) => solidBox(x - 0.5, x + 0.5, T - 1.0, T + 1.0, 1.4));
+    // three flat benches, and a cable machine with its weight stack
+    const benchX = [193.5, 197.0, 200.5];
+    put(new THREE.BoxGeometry(0.4, 0.35, 1.0), frameMat, benchX.map((x) => [x, 0.18, 18.6]));
+    put(new THREE.BoxGeometry(0.5, 0.12, 1.2), blackMat, benchX.map((x) => [x, 0.5, 18.6]));
+    benchX.forEach((x) => solidBox(x - 0.3, x + 0.3, 18.0, 19.2, 0.6));
+    put(new THREE.BoxGeometry(0.1, 2.4, 0.1), frameMat, [[202.9, 1.2, 19.4], [204.1, 1.2, 19.4]]);
+    put(new THREE.BoxGeometry(0.42, 1.2, 0.24), blackMat, [[203.5, 0.6, 19.4]]);
+    solidBox(202.6, 204.4, 19.0, 19.8, 2.4);
+    // cove lights along the ceiling, and downlights under it
+    const warm = new THREE.MeshBasicMaterial({ color: 0xffe2b0 });
+    put(new THREE.BoxGeometry(12.5, 0.1, 0.45), warm, [[198.25, 3.9, 13.0], [198.25, 3.9, 20.0]]);
+    const downlights = [];
+    for (const x of [193, 198, 203]) for (const z of [13.5, 16.5, 19.5]) downlights.push([x, 3.985, z, Math.PI / 2, 0]);
+    put(new THREE.CircleGeometry(0.16, 8), warm, downlights);   // eight sides: a small recessed light
+    const gymLight = new THREE.PointLight(0xffd9a6, 30, 16, 2);   // the room is under the ceiling, so it gets one warm light
+    gymLight.position.set(198.25, 3.4, 16.5); scene.add(gymLight);
+    // the gym's glass wall, behind the colonnade (seen through its arches), with cream mullions
+    const gymGlass = new THREE.Mesh(new THREE.PlaneGeometry(14.5, 3.4), new THREE.MeshStandardMaterial({ color: 0x33495a, roughness: 0.1, metalness: 0.3 }));
+    gymGlass.position.set(198.5, 2.5, 22.04); scene.add(gymGlass);
+    put(new THREE.BoxGeometry(0.1, 3.4, 0.06), cream, [191.8, 194.8, 197.8, 200.8, 203.8].map((x) => [x, 2.5, 22.07]));
+
+    // the pool's floor motifs: two eight-point stars in light blue, in the lanes' middle
+    const starMat = new THREE.MeshStandardMaterial({ color: 0x8fd6f0, roughness: 0.2 });
+    put(new THREE.ShapeGeometry(starPath(new THREE.Shape(), 1.0, 0.5, 8)), starMat,
+      [[203, 0.096, 31, -Math.PI / 2, 0], [217, 0.096, 31, -Math.PI / 2, 0]]);
+    put(new THREE.BoxGeometry(27.6, 0.01, 0.1), new THREE.MeshStandardMaterial({ color: 0xe8f4f8, roughness: 0.4 }),
+      [29, 31, 33].map((z) => [210, 0.095, z]));                                   // the lane lines
+    const glassRail = new THREE.Mesh(new THREE.BoxGeometry(28.0, 0.85, 0.02),
+      new THREE.MeshStandardMaterial({ color: 0xcfe9f5, transparent: true, opacity: 0.22, roughness: 0.05, metalness: 0.2 }));
+    glassRail.position.set(210, 0.52, 35.6); scene.add(glassRail);
+    // the paving medallion on the deck south of the pool: an eight-point star with rings, in the paving's sand colours
+    const medC = document.createElement('canvas'); medC.width = medC.height = 512;
+    const mc = medC.getContext('2d');
+    mc.fillStyle = '#d8c7a4'; mc.fillRect(0, 0, 512, 512);
+    const starC = (R, r, fill) => {   // the same eight points as the shape below, in canvas pixels (71 px to the metre)
+      mc.beginPath();
+      for (let k = 0; k < 16; k++) {
+        const a = Math.PI / 2 + (k / 16) * Math.PI * 2, rad = k % 2 === 0 ? R : r;
+        const x = 256 + Math.cos(a) * rad, y = 256 + Math.sin(a) * rad;
+        if (k === 0) mc.moveTo(x, y); else mc.lineTo(x, y);
+      }
+      mc.closePath();
+      if (fill) mc.fill(); else mc.stroke();
+    };
+    mc.fillStyle = '#c9ad84'; starC(250, 150, true);
+    mc.strokeStyle = '#7a5a3a'; mc.lineWidth = 8; starC(250, 150, false); starC(190, 114, false);
+    mc.fillStyle = '#b08a5e'; starC(120, 72, true);
+    const medTex = new THREE.CanvasTexture(medC); medTex.colorSpace = THREE.SRGBColorSpace;
+    medTex.repeat.set(1 / 7.2, 1 / 7.2); medTex.offset.set(0.5, 0.5);   // the canvas covers a 7.2 m square, centred
+    const medallion = new THREE.Mesh(new THREE.ShapeGeometry(starPath(new THREE.Shape(), 3.6, 2.16, 8)),
+      new THREE.MeshStandardMaterial({ map: medTex, roughness: 0.7 }));
+    medallion.rotation.x = -Math.PI / 2; medallion.position.set(210, 0.075, 41); medallion.receiveShadow = true; scene.add(medallion);
+    // the palms: a trunk, and seven leaves tilted down
+    const palms = [[192.3, 39.5], [228.3, 39.5], [195.5, 43.5], [224.5, 43.5]];
+    put(new THREE.CylinderGeometry(0.18, 0.28, 6.0, 8), new THREE.MeshStandardMaterial({ color: 0x8a6a4a, roughness: 0.9 }),
+      palms.map(([x, z]) => [x, 3.0, z]));
+    const fronds = [];
+    for (const [x, z] of palms) for (let k = 0; k < 7; k++) {
+      const phi = (k / 7) * Math.PI * 2, a = 0.5;
+      const dx = Math.cos(a) * Math.sin(phi), dy = -Math.sin(a), dz = Math.cos(a) * Math.cos(phi);
+      fronds.push([x + dx * 1.6, 6.2 + dy * 1.6, z + dz * 1.6, a, phi]);
+    }
+    const leaf = new THREE.Shape();   // a leaf: pointed at both ends, lying along z
+    leaf.moveTo(0, -1.6); leaf.bezierCurveTo(0.45, -0.7, 0.45, 0.7, 0, 1.6); leaf.bezierCurveTo(-0.45, 0.7, -0.45, -0.7, 0, -1.6);
+    const leafGeo = new THREE.ShapeGeometry(leaf); leafGeo.rotateX(-Math.PI / 2);
+    put(leafGeo, new THREE.MeshStandardMaterial({ color: 0x3f7d3a, roughness: 0.8, side: THREE.DoubleSide }), fronds);
+    // hedges: beside the pool's west end, and along the lawn's south edge
+    const hedgeMat = new THREE.MeshStandardMaterial({ color: 0x2f6b34, roughness: 0.9 });
+    put(new THREE.BoxGeometry(0.8, 0.9, 8.5), hedgeMat, [[190.8, 0.45, 31]]);
+    put(new THREE.BoxGeometry(32, 0.9, 0.8), hedgeMat, [[210, 0.45, 47.6]]);
+  }
+
+  // ---- the rest of the township, from the roof plan. Carnesia's 14 towers go on the blocks its rows and columns cover (the
+  // sources give no coordinates, so these are placements). Paeonia's nine towers P-1 to P-9 go where the plan puts them,
+  // mapped onto the grid: [i, j, floors], with the RERA floor count of each block (26 or 28).
+  const PAEONIA = [[5, 6, 26], [5, 7, 28], [3, 9, 26], [4, 6, 28], [1, 9, 28], [1, 7, 26], [2, 8, 26], [3, 8, 28], [4, 8, 26]];
+  const CARNESIA = [[3, 1], [2, 1], [1, 2], [1, 3], [1, 4], [4, 5], [5, 5], [4, 4], [4, 3], [4, 2], [3, 3], [2, 3]];   // 12 single towers; C-6, C-7 and C-8 are below
+  const paeoniaAt = (i, j) => PAEONIA.find(([pi, pj]) => pi === i && pj === j);
+  const carnesiaAt = (i, j) => CARNESIA.some(([ci, cj]) => ci === i && cj === j);
+  {   // the north gate's entrance: a path from the gate, and an octagonal fountain on it
+    const b = block(4, 0);
+    paved(270 - 1.2, 270 + 1.2, B.z0 + B.t + 4, b.z1);
+    lawn(b.x0, b.x1, b.z0, b.z1);
+    const fountain = new THREE.Mesh(new THREE.ShapeGeometry(polyPath(new THREE.Shape(), 3.5, 8, Math.PI / 8)), poolMat);
+    fountain.rotation.x = -Math.PI / 2; fountain.position.set(270, 0.09, b.z0 + 24); fountain.receiveShadow = true; scene.add(fountain);
+    const copingF = polyPath(new THREE.Shape(), 3.9, 8, Math.PI / 8);   // a stone coping round the basin
+    copingF.holes.push(polyPath(new THREE.Path(), 3.5, 8, Math.PI / 8));
+    const coping = new THREE.Mesh(new THREE.ExtrudeGeometry(copingF, { depth: 0.3, bevelEnabled: false }), cream);
+    coping.rotation.x = -Math.PI / 2; coping.position.set(270, 0, b.z0 + 24); coping.castShadow = true; coping.receiveShadow = true; scene.add(coping);
+    tree(b.x0 + 5, b.z0 + 9); tree(b.x1 - 5, b.z0 + 9); tree(b.x0 + 5, b.z1 - 5); tree(b.x1 - 5, b.z1 - 5);
+    lamp(270 - 5, b.z0 + 6); lamp(270 + 5, b.z0 + 6);
+  }
+  {   // the Zinnia gate's entrance: a path from the south gate, with trees and a lamp
+    const b = block(1, 10);
+    lawn(b.x0, b.x1, b.z0, b.z1);
+    paved(90 - 1.2, 90 + 1.2, b.z0, B.z1 - B.t - 4);
+    tree(b.x0 + 5, b.z0 + 5); tree(b.x1 - 5, b.z0 + 5); tree(b.x0 + 5, b.z1 - 5); tree(b.x1 - 5, b.z1 - 5);
+    lamp(b.x1 - 2, b.z1 - 2);
+  }
+  {   // the Grand Plaza, paved, with two trees (as in the plan)
+    const b = block(4, 7);
+    paved(b.x0 + 4, b.x1 - 4, b.z0 + 4, b.z1 - 4);
     tree(b.x0 + 3, b.z1 - 3); tree(b.x1 - 3, b.z1 - 3);
+    lamp(b.x0 + 2, b.z0 + 2);
+  }
+  {   // the tennis court (the plan's tennis courts)
+    const b = block(2, 9);
+    court(b.x0 + 12, b.x0 + 28, b.z0 + 10, b.z0 + 22);
+    tree(b.x0 + 4, b.z0 + 4); tree(b.x1 - 4, b.z1 - 4); tree(b.x1 - 4, b.z0 + 4);
+    lamp(b.x0 + 2, b.z1 - 2); lamp(b.x1 - 2, b.z0 + 2);
+  }
+  {   // the medical facility plot, a 12 m block with a band of dark glass
+    const b = block(5, 0);
+    plainBlock(b.x0 + 2, b.x1 - 2, b.z0 + 2, b.z1 - 2, 12, cream, true);
+    lamp(b.x0 + 1, b.z1 - 1);
+  }
+  {   // the primary school reserve: a 9 m block, with its field to the south
+    const b = block(5, 9);
+    plainBlock(b.x0 + 2, b.x1 - 2, b.z0 + 2, b.z0 + 26, 9, school, false);
+    lawn(b.x0, b.x1, b.z0 + 27, b.z1);
+    tree(b.x0 + 4, b.z1 - 4); tree(b.x1 - 4, b.z1 - 4);
+    lamp(b.x0 + 2, b.z1 - 2);
+  }
+  {   // the police station: an 8 m block at the south-east
+    const b = block(5, 8);
+    plainBlock(b.x0 + 6, b.x1 - 6, b.z0 + 6, b.z1 - 6, 8, cream, false);
+    lamp(b.x1 - 2, b.z1 - 2);
+  }
+
+  {   // C-6, C-7 and C-8: each covers two blocks, as the photo's paired cells show
+    for (const [p, q] of [[[1, 5], [2, 5]], [[1, 6], [2, 6]], [[3, 5], [3, 6]]]) {
+      const a = block(...p), b = block(...q);
+      const x0 = Math.min(a.x0, b.x0) + 8, x1 = Math.max(a.x1, b.x1) - 8, z0 = Math.min(a.z0, b.z0) + 8, z1 = Math.max(a.z1, b.z1) - 8;
+      const floors = [26, 27, 28][(p[0] + p[1]) % 3];
+      tower(x0, x1, z0, z1, floors * 3.1, { floors });
+      tree(a.x0 + 4, a.z0 + 4); lamp(a.x0 + 2, a.z1 - 2);
+    }
+  }
+  // every other block: a Carnesia or Paeonia tower, or a lawn with trees and a lamp
+  const laidOut = new Set(['1,0', '2,0', '3,0', '2,10', '2,4', '3,2', '3,4', '4,0', '1,10', '4,7', '2,9', '4,9', '5,0', '5,9', '5,8', '1,5', '2,5', '1,6', '2,6', '3,5', '3,6']);
+  for (const [i, j] of SOCIETY_BLOCKS) {
+    if (laidOut.has(`${i},${j}`)) continue;
+    const b = block(i, j);
+    const p = paeoniaAt(i, j);
+    if (p || carnesiaAt(i, j)) {
+      const floors = p ? p[2] : [26, 27, 28][(i + j) % 3];   // Paeonia's RERA floors, or Carnesia's 26 to 28, about 3.1 m a floor
+      tower(b.x0 + 8, b.x1 - 8, b.z0 + 8, b.z1 - 8, floors * 3.1, { floors });
+      tree(b.x0 + 4, b.z0 + 4); tree(b.x1 - 4, b.z1 - 4);
+      lamp(b.x0 + 2, b.z1 - 2);
+    } else {
+      tree(b.x0 + 5, b.z0 + 5); tree(b.x1 - 5, b.z1 - 5);
+      lamp(b.x0 + 2, b.z1 - 2);
+    }
+  }
+  {   // the cricket ground: a 20 m pitch of clay-coloured soil along z, with white creases at each end, on the lawn
+    const b = block(4, 9);
+    const cx = (b.x0 + b.x1) / 2, pz0 = b.z0 + 9.94, pz1 = pz0 + 20.12;
+    flatAt(cx - 1.52, cx + 1.52, pz0, pz1, new THREE.MeshStandardMaterial({ color: 0xd6c08c, roughness: 1 }), 0.07);
+    for (const cz of [pz0 + 1.22, pz1 - 1.22]) flatAt(cx - 1.6, cx + 1.6, cz - 0.04, cz + 0.04, lineMat, 0.08);
+    tree(b.x0 + 5, b.z0 + 5); tree(b.x1 - 5, b.z1 - 5);
     lamp(b.x0 + 2, b.z1 - 2);
   }
 

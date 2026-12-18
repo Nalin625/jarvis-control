@@ -91,6 +91,14 @@ class HoloHome private constructor(private val act: Activity, private val pageHo
         Item("CHROME", "chrome", null, false) { launchPkg("com.android.chrome", "CHROME") }
     )
 
+    /** Turns the call assistant on (auto) or off from the Phone Deck. Permissions are granted in the app's main screen. */
+    private fun toggleCallAssist(act: android.content.Context): String {
+        if (!CallAssistService.hasCorePerms(act)) return "ALLOW PHONE, MIC AND CONTACTS IN THE APP FIRST"
+        val next = if (CallAssistService.mode(act) == "off") "auto" else "off"
+        return if (CallAssistService.setMode(act, next)) (if (next == "auto") "CALL ASSISTANT ON" else "CALL ASSISTANT OFF")
+        else "COULD NOT START CALL ASSISTANT"
+    }
+
     private fun openIntent(action: String, name: String): String =
         try { act.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); "OPENING $name" } catch (e: Exception) { "CAN'T OPEN $name" }
 
@@ -155,7 +163,8 @@ class HoloHome private constructor(private val act: Activity, private val pageHo
             Item("PHONE INFO", "info", null, false) { PhoneTools.info(act).uppercase() },
             Item("BUZZ", "buzz", null, false) { PhoneTools.buzz(act).uppercase() },
             Item("HEARTBEAT", "heart", null, false) { PhoneTools2.heartbeat(act).uppercase() },
-            Item("LAST CALL", "phone", null, false) { PhoneTools.lastCall(act).take(60).uppercase() }),
+            Item("LAST CALL", "phone", null, false) { PhoneTools.lastCall(act).take(60).uppercase() },
+            Item("CALL ASSISTANT", "phone", null, false) { toggleCallAssist(act) }),
         "GAMES" to listOf(
             Item("ARCADE", "game", null, false) { openGame(null) },
             Item("SNAKE", "game", null, false) { openGame("snake") },

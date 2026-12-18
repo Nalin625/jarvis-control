@@ -256,7 +256,12 @@ class CallAssistService : Service() {
     }
 
     // ------------------------------------------------------------ phone state
-    private fun delaySec(): Int = getSharedPreferences("jarvis_control", MODE_PRIVATE).getInt("call_delay", 15)
+    /** Auto mode waits this long before answering. "call_rings" (set through /call/mode) wins: about 5 seconds per ring. */
+    private fun delaySec(): Int {
+        val p = getSharedPreferences("jarvis_control", MODE_PRIVATE)
+        val rings = p.getInt("call_rings", 0)
+        return if (rings > 0) rings * 5 else p.getInt("call_delay", 15)
+    }
 
     // ---- call manager (InCallService) route
     private fun numberOf(c: android.telecom.Call): String = c.details?.handle?.schemeSpecificPart.orEmpty()
@@ -544,7 +549,7 @@ class CallAssistService : Service() {
         }
         handler.postDelayed({
             if (inSession) {
-                val hi = "Hello, this is Jarvis, the assistant. He can't take your call right now. Who is calling, and how can I help?"
+                val hi = "Hello, this is Jarvis, an AI assistant. He can't take your call right now. Who is calling, and how can I help?"
                 history.add(Pair("jarvis", hi))
                 speak(hi, "greet", TextToSpeech.QUEUE_FLUSH)
             }

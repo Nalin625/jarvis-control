@@ -67,6 +67,7 @@ class JarvisServer(private val context: Context, port: Int) : NanoHTTPD(port) {
                 "/call/test" -> handleCallTest()
                 "/call/reject" -> handleCallReject()
                 "/find" -> handleFind(session)
+                "/rules" -> handleRules(session)
                 "/speak" -> handleSpeak(session)
                 "/media" -> handleMedia(session)
                 "/ringer" -> handleRinger(session)
@@ -188,8 +189,13 @@ class JarvisServer(private val context: Context, port: Int) : NanoHTTPD(port) {
         else json(JSONObject().put("error", "No call is ringing, or the call assistant is off."))
 
     private fun handleCallMode(session: IHTTPSession): Response {
-        val m = readBody(session).optString("mode", "").lowercase()
+        val body = readBody(session)
+        val m = body.optString("mode", "").lowercase()
         if (m != "ask" && m != "auto" && m != "off") return json(JSONObject().put("error", "mode must be ask, auto or off"))
+        if (body.has("rings")) {
+            context.applicationContext.getSharedPreferences("jarvis_control", Context.MODE_PRIVATE)
+                .edit().putInt("call_rings", body.optInt("rings", 3).coerceIn(1, 10)).apply()
+        }
         val ok = CallAssistService.setMode(context.applicationContext, m)
         return if (ok) json(JSONObject().put("ok", true).put("message", "Call assistant: $m"))
         else json(JSONObject().put("error", "Open the Jarvis Control app and allow the phone permissions first, then try again."))
@@ -242,6 +248,30 @@ class JarvisServer(private val context: Context, port: Int) : NanoHTTPD(port) {
         val err = TermuxLauncher.run(context.applicationContext, "pkill -f 'ollama serve' || true")
         return if (err == null) json(JSONObject().put("ok", true))
         else json(JSONObject().put("error", err), Response.Status.INTERNAL_ERROR)
+    }
+
+    private fun handleRules(session: IHTTPSession): Response {
+        val body = readBody(session)
+        fun list(key: String): List<String> {
+            val a = body.optJSONArray(key) ?: return emptyList()
+            return (0 until a.length()).map { a.optString(it) }
+        }
+        if (body.has("muted")) AlertRules.setMuted(context, list("muted"))
+        if (body.has("keywords")) AlertRules.setKeywords(context, list("keywords"))
+        if (body.has("quiet_from") || body.has("quiet_to")) {
+            val (curFrom, curTo) = AlertRules.quietWindow(context)
+            AlertRules.setQuiet(context, body.optInt("quiet_from", curFrom), body.optInt("quiet_to", curTo))
+        }
+        if (body.has("low_ram")) AlertRules.setLowRam(context, body.optBoolean("low_ram", false))
+        val (qFrom, qTo) = AlertRules.quietWindow(context)
+        return json(JSONObject()
+            .put("muted", JSONArray(AlertRules.muted(context).toList()))
+            .put("keywords", JSONArray(AlertRules.keywords(context)))
+            .put("quiet_from", qFrom)
+            .put("quiet_to", qTo)
+            .put("quiet_now", AlertRules.inQuietHours(context))
+            .put("low_ram", AlertRules.lowRam(context))
+            .put("recent", AlertRules.recent(context)))
     }
 
     private fun handleFind(session: IHTTPSession): Response {

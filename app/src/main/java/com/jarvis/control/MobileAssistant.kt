@@ -1,8 +1,12 @@
 package com.jarvis.control
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.ContactsContract
+import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -31,6 +35,15 @@ object MobileAssistant {
         Regex("^youtube (.+)$").find(t)?.let { return "youtube_search" to it.groupValues[1] }
         Regex("^(?:search(?: for)?|google|look up|web search) (.+)$").find(t)?.let { return "web_search" to it.groupValues[1] }
         Regex("^(?:dial|call) ([+\\d][\\d \\-]{4,})$").find(t)?.let { return "dial" to it.groupValues[1].replace(Regex("[ \\-]"), "") }
+        // voice calls: only reachable through the mic path (MicService -> handle)
+        Regex("^(?:call|ring) ([+\\d][\\d \\-]{4,})$").find(t)?.let { return "call_number" to it.groupValues[1].replace(Regex("[ \\-]"), "") }
+        Regex("^(?:call|ring) (?:my |the )?(.{2,40})$").find(t)?.takeIf { !Regex("laptop|pc|computer").containsMatchIn(it.groupValues[1]) }
+            ?.let { return "call_name" to it.groupValues[1].trim() }
+        // alert rules by voice (same settings as the /rules route)
+        Regex("^(?:alert me (?:for|when|about)|watch for) (.{2,30})$").find(t)?.let { return "add_keyword" to it.groupValues[1].trim() }
+        Regex("^(?:stop alerting (?:me )?(?:for )?|forget alert ?)(.{2,30})$").find(t)?.let { return "remove_keyword" to it.groupValues[1].trim() }
+        Regex("^(?:show|read|list) (?:my )?(?:recent )?alerts$").find(t)?.let { return "recent_alerts" to "" }
+        Regex("^quiet (?:hours )?(?:from )?(\\d{1,2})(?::00)? ?(?:to|until|-) ?(\\d{1,2})(?::00)?$").find(t)?.let { return "quiet_hours" to "${it.groupValues[1]} ${it.groupValues[2]}" }
         Regex("^(?:open|launch|start|go to) (.+)$").find(t)?.let { m ->
             val n = m.groupValues[1].removePrefix("the ").removePrefix("my ").trim()
             val map = mapOf("calendar" to "calendar", "contacts" to "contacts", "gallery" to "gallery", "photos" to "gallery", "maps" to "maps",
@@ -120,6 +133,30 @@ object MobileAssistant {
             "ip" -> PhoneTools2.phoneIp(ctx)
             "network" -> PhoneTools2.networkType(ctx)
             "uptime" -> PhoneTools2.uptime()
+            "add_keyword" -> {
+                val words = AlertRules.keywords(ctx) + arg
+                AlertRules.setKeywords(ctx, words)
+                "Alerting you when '$arg' shows up."
+            }
+            "remove_keyword" -> {
+                val left = AlertRules.keywords(ctx).filterNot { it.equals(arg, ignoreCase = true) }
+                AlertRules.setKeywords(ctx, left)
+                "Stopped alerts for '$arg'."
+            }
+            "recent_alerts" -> {
+                val a = AlertRules.recent(ctx)
+                if (a.length() == 0) "No alerts yet."
+                else (0 until minOf(a.length(), 5)).joinToString(". ") { i ->
+                    val o = a.getJSONObject(i); "${o.optString("app")}: ${o.optString("text")}"
+                }
+            }
+            "quiet_hours" -> {
+                val (from, to) = arg.split(" ").map { it.toInt() }
+                if (from !in 0..23 || to !in 0..23) "Quiet hours use hours from 0 to 23."
+                else { AlertRules.setQuiet(ctx, from, to); "Quiet hours set from $from:00 to $to:00." }
+            }
+            "call_number" -> placeCall(ctx, arg)
+            "call_name" -> callByName(ctx, arg)
             "dial" -> view(ctx, Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(arg))), "Dialer ready with $arg - press call yourself.")
             "web_search" -> view(ctx, Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + URLEncoder.encode(arg, "UTF-8"))), "Searching: $arg")
             "youtube_search" -> view(ctx, Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + URLEncoder.encode(arg, "UTF-8"))), "YouTube: $arg")
@@ -128,6 +165,27 @@ object MobileAssistant {
         }
     } catch (e: Exception) {
         "That failed: " + (e.message ?: "").take(60)
+    }
+
+    private fun hasPerm(ctx: Context, p: String) =
+        ContextCompat.checkSelfPermission(ctx, p) == PackageManager.PERMISSION_GRANTED
+
+    /** Places a call straight away. Only from a spoken command through the mic. */
+    private fun placeCall(ctx: Context, number: String): String {
+        if (!hasPerm(ctx, Manifest.permission.CALL_PHONE)) return "I need the phone-call permission first. Allow it for Jarvis in the phone settings."
+        ctx.startActivity(Intent(Intent.ACTION_CALL, Uri.parse("tel:" + Uri.encode(number))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        return "Calling $number"
+    }
+
+    /** Finds the first saved contact whose name contains the spoken name, then calls that number. */
+    private fun callByName(ctx: Context, name: String): String {
+        if (!hasPerm(ctx, Manifest.permission.READ_CONTACTS)) return "I need access to your contacts to call by name. Allow it in the phone settings."
+        val number = ctx.contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ?", arrayOf("%$name%"), null
+        )?.use { c -> if (c.moveToFirst()) c.getString(1) else null } ?: return "No contact called $name."
+        return placeCall(ctx, number)
     }
 
     private fun view(ctx: Context, i: Intent, ok: String): String {

@@ -25,6 +25,8 @@ class JarvisNotificationListener : NotificationListenerService() {
 
     private fun prefs(): SharedPreferences = getSharedPreferences("jarvis_control", MODE_PRIVATE)
 
+    private var battery: BatteryAlert? = null
+
     private fun isWhatsApp(pkg: String) = pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b"
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
@@ -52,6 +54,9 @@ class JarvisNotificationListener : NotificationListenerService() {
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
         if (title.isBlank() && text.isBlank()) return
 
+        // a one-time code gets a notification with a Copy button
+        try { OtpCopy.offer(applicationContext, sbn.packageName, title, text) } catch (e: Exception) { }
+
         // quick reply: a message with an inline reply box used to get a second "Jarvis Control" card, so every
         // message popped up twice. The card is now off unless the quick_reply_cards setting is turned on.
         if (!sbn.isOngoing && p.getBoolean("quick_reply_cards", false)) try { QuickReply.remember(applicationContext, sbn) } catch (e: Exception) { }
@@ -69,6 +74,10 @@ class JarvisNotificationListener : NotificationListenerService() {
         if ((sbn.notification.flags and Notification.FLAG_ONGOING_EVENT) == 0) {
             try { NotifStore.add(applicationContext, sbn.packageName, appName, title, text, sbn.postTime) } catch (e: Exception) { }
         }
+
+        // muted apps stay in the phone's list but send nothing; a keyword match in any other app raises an alert
+        if (AlertRules.muted(applicationContext).contains(sbn.packageName)) return
+        try { AlertRules.checkKeywords(applicationContext, appName, title, text) } catch (e: Exception) { }
 
         // sending to the laptop is the separate NOTIFY switch
         if (!p.getBoolean("notif_forward_enabled", false)) return
@@ -132,6 +141,7 @@ class JarvisNotificationListener : NotificationListenerService() {
     /** When access is (re)connected, also save what is already showing in the shade. */
     override fun onListenerConnected() {
         super.onListenerConnected()
+        if (battery == null) battery = BatteryAlert(applicationContext).also { it.start() }
         try {
             for (sbn in activeNotifications ?: emptyArray()) {
                 if (sbn.packageName == packageName) continue
@@ -144,6 +154,12 @@ class JarvisNotificationListener : NotificationListenerService() {
                 NotifStore.add(applicationContext, sbn.packageName, app, title, text, sbn.postTime)
             }
         } catch (e: Exception) { }
+    }
+
+    override fun onDestroy() {
+        battery?.stop()
+        battery = null
+        super.onDestroy()
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {

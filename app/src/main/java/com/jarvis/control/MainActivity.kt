@@ -338,6 +338,25 @@ class MainActivity : AppCompatActivity() {
                 callStatus.text = "Copy your Gemini API key first (starts with AIza), then tap this again."
             }
         }
+        // Copy the Gemini key from the laptop when connected (no pasting). Only fills an empty key.
+        if (prefs.getString("call_gemini_key", "").isNullOrEmpty()) {
+            Thread {
+                try {
+                    val k = LaptopApi.call(applicationContext, "GET", "/phone/gemini_key", null, 4000).optString("key", "")
+                    if (k.startsWith("AIza") && k.length > 30) {
+                        prefs.edit().putString("call_gemini_key", k).apply()
+                        runOnUiThread { callKeyBtn.text = keyLabel() }
+                    }
+                } catch (e: Exception) { }
+            }.start()
+        }
+        // The orb no longer shows the call mode and delay: calls default to AUTO once, and the laptop can change it.
+        callModeBtn.visibility = android.view.View.GONE
+        callDelayBtn.visibility = android.view.View.GONE
+        if (!prefs.getBoolean("call_auto_default_done", false)) {
+            prefs.edit().putBoolean("call_auto_default_done", true).apply()
+            if (CallAssistService.hasCorePerms(this)) CallAssistService.setMode(this, "auto")
+        }
         callKeyBtn.setOnLongClickListener {
             prefs.edit().remove("call_gemini_key").apply()
             callKeyBtn.text = keyLabel()

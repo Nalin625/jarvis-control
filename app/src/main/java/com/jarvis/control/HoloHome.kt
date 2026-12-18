@@ -289,7 +289,9 @@ class HoloHome private constructor(private val act: Activity, private val pageHo
         deck.visibility = View.VISIBLE
         if (phone) deck.prepare("PHONE DECK", phoneGroups) else deck.prepare("LAPTOP DECK", laptopGroups)
         deck.translationY = -root.height.toFloat()
-        deck.animate().translationY(0f).setDuration(440).setInterpolator(DecelerateInterpolator(1.6f)).start()
+        deck.alpha = 0f
+        deck.animate().translationY(0f).alpha(1f).setDuration(440).setInterpolator(DecelerateInterpolator(1.6f)).start()
+        popIn(deck)
         updateBack()
     }
 
@@ -298,15 +300,25 @@ class HoloHome private constructor(private val act: Activity, private val pageHo
         inboxOpen = true
         inbox.visibility = View.VISIBLE
         inbox.translationY = root.height.toFloat()
-        inbox.animate().translationY(0f).setDuration(420).setInterpolator(DecelerateInterpolator(1.6f)).start()
+        inbox.alpha = 0f
+        inbox.animate().translationY(0f).alpha(1f).setDuration(420).setInterpolator(DecelerateInterpolator(1.6f)).start()
+        popIn(inbox)
         inbox.load()
         updateBack()
+    }
+
+    /** Small overshoot scale-in when a panel opens. Skipped in low-RAM mode. */
+    private fun popIn(v: View) {
+        if (AlertRules.lowRam(act)) return
+        v.scaleX = 0.96f; v.scaleY = 0.96f
+        v.animate().scaleX(1f).scaleY(1f).setDuration(480).setInterpolator(OvershootInterpolator(0.8f)).start()
     }
 
     fun closeInbox() {
         if (!inboxOpen) return
         inboxOpen = false
-        inbox.animate().translationY(root.height.toFloat()).setDuration(330).withEndAction {
+        inbox.animate().translationY(root.height.toFloat()).alpha(0f).setDuration(330).setInterpolator(android.view.animation.AccelerateInterpolator(1.4f)).withEndAction {
+            inbox.alpha = 1f
             if (!inboxOpen) inbox.visibility = View.GONE
         }.start()
         updateBack()
@@ -315,7 +327,8 @@ class HoloHome private constructor(private val act: Activity, private val pageHo
     fun closeDeck() {
         if (!deckOpen) return
         deckOpen = false
-        deck.animate().translationY(-root.height.toFloat()).setDuration(330).withEndAction {
+        deck.animate().translationY(-root.height.toFloat()).alpha(0f).setDuration(330).setInterpolator(android.view.animation.AccelerateInterpolator(1.4f)).withEndAction {
+            deck.alpha = 1f
             if (!deckOpen) deck.visibility = View.GONE
         }.start()
         updateBack()
@@ -433,10 +446,11 @@ class HoloHome private constructor(private val act: Activity, private val pageHo
                 val dt = if (last == 0L) 0f else ((now - last) / 1e9f).coerceAtMost(0.1f)
                 last = now
                 acc += dt
-                if (acc >= 0.033f) { frame(acc); acc = 0f; invalidate() }
+                if (acc >= frameGap()) { frame(acc); acc = 0f; invalidate() }
             }
         }
         private var acc = 0f
+        private fun frameGap() = if (AlertRules.lowRam(act)) 0.1f else 0.033f
         abstract fun frame(dt: Float)
         open fun onShown() {}
         private fun sync() { if (isAttachedToWindow && isShown) { if (!anim.isRunning) { last = 0L; anim.start() }; onShown() } else anim.cancel() }

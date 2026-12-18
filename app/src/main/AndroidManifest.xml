@@ -393,5 +393,12 @@
             android:exported="false"
             android:label="Sound meter"
             android:theme="@style/Theme.JarvisControl" />
+            <receiver
+            android:name=".OtpCopy$CopyReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.jarvis.control.OTP_COPY" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

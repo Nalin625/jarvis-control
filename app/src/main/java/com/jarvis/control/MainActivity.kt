@@ -282,11 +282,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 12f
             typeface = android.graphics.Typeface.MONOSPACE
         }
-        fun callModeLabel(): String = when (CallAssistService.mode(this)) {
-            "ask" -> "ASK ME for each call"
-            "auto" -> "AUTO after " + prefs.getInt("call_delay", 15) + " s"
-            else -> "OFF"
-        }
+        fun callModeLabel(): String = if (CallAssistService.mode(this) == "off") "OFF" else "ON"
         lateinit var callModeBtn: android.widget.Button
         lateinit var callDelayBtn: android.widget.Button
         callModeBtn = voiceButton("CALL ASSISTANT: " + callModeLabel()) {
@@ -294,14 +290,12 @@ class MainActivity : AppCompatActivity() {
                 permissionLauncher.launch(CallAssistService.PERMS)
                 callStatus.text = "Allow phone, microphone and contacts, then tap again."
             } else {
-                val next = when (CallAssistService.mode(this)) { "off" -> "ask"; "ask" -> "auto"; else -> "off" }
+                val next = if (CallAssistService.mode(this) == "off") "auto" else "off"
                 val ok = CallAssistService.setMode(this, next)
                 callModeBtn.text = "CALL ASSISTANT: " + callModeLabel()
-                callStatus.text = if (!ok) "Could not start. Allow the permissions." else when (next) {
-                    "ask" -> "Each call shows buttons: Jarvis answers / I'll answer."
-                    "auto" -> "Jarvis answers by itself after the delay. Tap I'll answer on the alert to take it yourself."
-                    else -> "Call assistant is off."
-                }
+                callStatus.text = if (!ok) "Could not start. Allow the permissions." else if (next == "auto")
+                    "Call assistant ON: Jarvis answers if you don't pick up."
+                else "Call assistant OFF."
             }
         }
         callDelayBtn = voiceButton("AUTO-ANSWER DELAY: " + prefs.getInt("call_delay", 15) + " s") {
@@ -351,7 +345,6 @@ class MainActivity : AppCompatActivity() {
             }.start()
         }
         // The orb no longer shows the call mode and delay: calls default to AUTO once, and the laptop can change it.
-        callModeBtn.visibility = android.view.View.GONE
         callDelayBtn.visibility = android.view.View.GONE
         if (!prefs.getBoolean("call_auto_default_done", false)) {
             prefs.edit().putBoolean("call_auto_default_done", true).apply()

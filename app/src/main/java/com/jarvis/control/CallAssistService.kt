@@ -598,6 +598,12 @@ class CallAssistService : Service() {
     private fun speak(text: String, id: String, queue: Int) {
         val t = tts
         if (t == null || !ttsReady) { pendingSpeech = Triple(text, id, queue); return }
+        // Real call: speech goes out on the call stream. Tests and anything outside a call use the assistant stream,
+        // because the call stream is often muted when no call is running (that is why Jarvis went silent).
+        val usage = if (inSession && !testing) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_ASSISTANT
+        try {
+            t.setAudioAttributes(AudioAttributes.Builder().setUsage(usage).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+        } catch (e: Exception) { }
         t.speak(text, queue, Bundle(), id)
     }
 

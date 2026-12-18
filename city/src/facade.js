@@ -431,7 +431,7 @@ export function makeWalls(styles) {
     if (!skins[kind]) skins[kind] = { B: new Batch(), style: styles[BARE[kind]] };
     return skins[kind];
   };
-  const trim = new Batch(), glassA = new Batch(), glassB = new Batch(), glassL = new Batch();
+  const trim = new Batch(), glassA = new Batch(), glassB = new Batch(), glassL = new Batch(), panes = new Batch();
   // about one window in five is lit at night. It is picked by a hash of the window's place, so no random draws change
   const litWindow = (lot, x, y, z) => {
     const v = Math.sin((lot.wx + x) * 12.9898 + (lot.wz + z) * 78.233 + y * 37.719) * 43758.5453;
@@ -507,6 +507,9 @@ export function makeWalls(styles) {
     if (glassA.idx.length) add(glassA.geometry(), glassMat(pictureA), false);
     if (glassB.idx.length) add(glassB.geometry(), glassMat(pictureB), false);
     if (glassL.idx.length) add(glassL.geometry(), litMat, false);
+    if (panes.idx.length) add(panes.geometry(), new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: 0.15, metalness: 0.35, envMap: SKY_ENV.texture, envMapIntensity: 1.0, side: THREE.DoubleSide,
+    }), false);
     if (shade.idx.length) {
       const m = new THREE.Mesh(shade.geometry(), new THREE.MeshBasicMaterial({
         vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide,
@@ -517,6 +520,7 @@ export function makeWalls(styles) {
   };
   // the frame of a curtain wall: a dark mullion at each bay line and a fin at each floor line, out from the glass. They sit
   // where the painted mullions are, so the painted lines and the real ones agree.
+  const PANE_TONES = [colourOf('#6f98ad'), colourOf('#8fb6cc'), colourOf('#4f7488')];   // the glass panes' blues
   const frame = (lot, U, V, y0, y1) => {
     const M = lotMatrix(lot), MULL = colourOf('#2b333a'), FIN = colourOf('#6e7880');
     for (const f of FACES) {
@@ -531,6 +535,17 @@ export function makeWalls(styles) {
       }
       for (let y = y0 + FLOOR; y <= y1 + 1e-6; y += FLOOR) {
         emitBox(trim, M, boxBetween(sp, -L, L, y - 0.12, y + 0.12, -0.22, 0.02), -Infinity, Infinity, FIN, null);
+      }
+      // the glass: one real pane per bay and floor, set back behind the mullion faces (-0.14) and above a spandrel, so the
+      // painted glass on the wall shows only round it. Each pane takes one of three blues from its position, so they differ.
+      for (let k = 0; k + 1 < stations.length; k++) {
+        const a = stations[k] + 0.07, b = stations[k + 1] - 0.07;
+        if (b <= a) continue;
+        for (let y = y0; y + FLOOR <= y1 + 1e-6; y += FLOOR) {
+          const r = Math.abs(Math.sin(stations[k] * 12.9898 + y * 78.233 + U * 3.1)) * 3;
+          const tone = PANE_TONES[Math.min(2, Math.floor(r))];
+          emitBox(panes, M, boxBetween(sp, a, b, y + 1.0, y + FLOOR - 0.12, -0.08, -0.04), -Infinity, Infinity, tone, null);
+        }
       }
     }
   };

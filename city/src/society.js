@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 
 // Prateek Grand City, Siddharth Vihar, Ghaziabad. The layout follows the master roof plan the user sent: the township strip
-// (about 290 by 535 m, matched here by a 300 m by 540 m grid of 60 m blocks, 5 by 9), with the club at the top centre and
-// the gates on the north and south. Names and facts come from the developer's pages and listings.
+// (about 290 by 535 m, matched here by a 300 m by 660 m grid of 60 m blocks, 5 by 11), with the club at the top centre and
+// the gates on the west and south. Names and facts come from the developer's pages and listings.
 //
-// The plan's parts: Carnesia (north; 14 towers placed on the blocks its rows and columns cover, 26 to 28 floors), Paeonia
+// The plan's parts: Carnesia (west; 15 towers, C-1 to C-15, on the blocks its rows and columns cover, 26 to 28 floors), Paeonia
 // (south-east; P-1 to P-9 mapped onto the grid, with the RERA floor count of each block, 26 or 28), the club at the top
 // centre (a colonnade of arches, a pool with a mosaic floor, a gym, and a hip-roofed hall), the commercial strip along the
-// north, the gates (Carnesia on the north, Zinnia and Paeonia on the south), the living garden where the player starts, a
+// north, the gates (Carnesia on the west, Zinnia and Paeonia on the south), the living garden where the player starts, a
 // play park, a sunken garden with an amphitheatre, a tennis court and a cricket pitch. The medical and police plots, the
 // school reserve and the Grand Plaza are placed roughly from the plan.
 //
@@ -425,6 +425,15 @@ export function buildSociety(scene, C) {
     const b = block(3, 2);
     const hx = b.x0 + 20;                                   // the hall's centre; its door faces the pool (south)
     walkBuilding(hx, b.z0 + 6.5, 19.5, 5.5, 1.2, 0.5, 1.0, 9, 1, 4.0, cream);
+    {   // the hall's lights: a row of warm downlights in its 4 m ceiling, and one warm light under them, as the gym has
+      const hallZ = b.z0 + 6.5, hallWarm = new THREE.MeshBasicMaterial({ color: 0xffe2b0 });
+      for (const ox of [-12, -4, 4, 12]) for (const oz of [-2.2, 2.2]) {
+        const downlight = new THREE.Mesh(new THREE.CircleGeometry(0.2, 10), hallWarm);
+        downlight.rotation.x = Math.PI / 2; downlight.position.set(hx + ox, 3.97, hallZ + oz); scene.add(downlight);
+      }
+      const hallLight = new THREE.PointLight(0xffd9a6, 22, 18, 2);
+      hallLight.position.set(hx, 3.2, hallZ); scene.add(hallLight);
+    }
     const place = (geo, mat, pts) => {
       const inst = new THREE.InstancedMesh(geo, mat, pts.length);
       pts.forEach(([x, y, z, turn = 0], n) => {
@@ -627,7 +636,7 @@ export function buildSociety(scene, C) {
     put(new THREE.BoxGeometry(32, 0.9, 0.8), hedgeMat, [[210, 0.45, 47.6]]);
   }
 
-  // ---- the rest of the township, from the roof plan. Carnesia's 14 towers go on the blocks its rows and columns cover (the
+  // ---- the rest of the township, from the roof plan. Carnesia's 15 towers go on the blocks its rows and columns cover (the
   // sources give no coordinates, so these are placements). Paeonia's nine towers P-1 to P-9 go where the plan puts them,
   // mapped onto the grid: [i, j, floors], with the RERA floor count of each block (26 or 28).
   const PAEONIA = [[5, 6, 26], [5, 7, 28], [3, 9, 26], [4, 6, 28], [1, 9, 28], [1, 7, 26], [2, 8, 26], [3, 8, 28], [4, 8, 26]];
@@ -718,28 +727,47 @@ export function buildSociety(scene, C) {
     lamp(b.x0 + 2, b.z1 - 2);
   }
 
-  {   // the name tags: each tower's number from the roof plan, on a sign at the south side of its garden, always facing the camera
+  {   // each tower's lobby on its south side, and its name plate hung beside it: the number from the roof plan
     const TAGS = {
       'C-1': [[3, 1]], 'C-2': [[2, 1]], 'C-3': [[1, 2]], 'C-4': [[1, 3]], 'C-5': [[1, 4]],
       'C-6': [[1, 5], [2, 5]], 'C-7': [[1, 6], [2, 6]], 'C-8': [[3, 5], [3, 6]],
       'C-9': [[4, 5]], 'C-10': [[5, 5]], 'C-11': [[4, 4]], 'C-12': [[4, 3]], 'C-13': [[4, 2]], 'C-14': [[3, 3]], 'C-15': [[2, 3]],
       'P-1': [[4, 8]], 'P-2': [[3, 8]], 'P-3': [[2, 8]], 'P-4': [[1, 7]], 'P-5': [[1, 9]], 'P-6': [[3, 9]], 'P-7': [[4, 6]], 'P-8': [[5, 6]], 'P-9': [[5, 7]],
     };
+    const lobbyGlass = new THREE.MeshStandardMaterial({ color: 0x3e5a6e, roughness: 0.15, metalness: 0.3 });   // the lobby's glass front
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xb08d3a, roughness: 0.4, metalness: 0.6 });       // the plate's edges
     for (const [name, cells] of Object.entries(TAGS)) {
       const bs = cells.map(([i, j]) => block(i, j));
       const x0 = Math.min(...bs.map((b) => b.x0)) + 8, x1 = Math.max(...bs.map((b) => b.x1)) - 8;
       const z1 = Math.max(...bs.map((b) => b.z1)) - 8;
-      const tc = document.createElement('canvas'); tc.width = 256; tc.height = 128;
+      // the lobby: a double-height glass front on the tower's south side, 14 m wide and 5 m deep, under a canopy on two columns
+      const cx = (x0 + x1) / 2, lz = z1 + 2.5;
+      const lobby = new THREE.Mesh(new THREE.BoxGeometry(14, 6.4, 5), lobbyGlass);
+      lobby.position.set(cx, 3.2, lz); lobby.castShadow = true; lobby.receiveShadow = true; scene.add(lobby);
+      solidBox(cx - 7, cx + 7, z1, z1 + 5, 6.4);
+      for (const ox of [-6.4, 6.4]) {
+        const column = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 6.8, 10), cream);
+        column.position.set(cx + ox, 3.4, lz + 2.2); column.castShadow = true; scene.add(column);
+      }
+      const canopy = new THREE.Mesh(new THREE.BoxGeometry(15, 0.5, 6), cream);
+      canopy.position.set(cx, 7.05, lz + 0.5); canopy.castShadow = true; canopy.receiveShadow = true; scene.add(canopy);
+      // the name plate: a small brass-edged plate hung from a bracket on a post, beside the lobby, readable from both sides
+      const sx = cx + 9.2;
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 3.5, 6), steel);
+      post.position.set(sx, 1.75, lz); post.castShadow = true; scene.add(post);
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.06, 0.06), steel);
+      arm.position.set(sx + 1.3, 3.47, lz); scene.add(arm);
+      const tc = document.createElement('canvas'); tc.width = 512; tc.height = 192;
       const tg = tc.getContext('2d');
-      tg.fillStyle = 'rgba(20, 24, 30, 0.9)'; tg.fillRect(0, 0, 256, 128);
-      tg.fillStyle = '#e9c46a'; tg.fillRect(0, 0, 256, 6); tg.fillRect(0, 122, 256, 6);
-      tg.fillStyle = '#c9c2b0'; tg.textAlign = 'center'; tg.textBaseline = 'middle';
-      tg.font = 'bold 24px sans-serif'; tg.fillText(name[0] === 'C' ? 'CARNESIA' : 'PAEONIA', 128, 28);
-      tg.fillStyle = '#ffffff'; tg.font = 'bold 60px sans-serif'; tg.fillText(name, 128, 82);
+      tg.fillStyle = '#1b1f25'; tg.fillRect(0, 0, 512, 192);
+      tg.strokeStyle = '#e9c46a'; tg.lineWidth = 10; tg.strokeRect(5, 5, 502, 182);
+      tg.fillStyle = '#d9d2bf'; tg.textAlign = 'center'; tg.textBaseline = 'middle';
+      tg.font = 'bold 34px sans-serif'; tg.fillText(name[0] === 'C' ? 'CARNESIA' : 'PAEONIA', 256, 56);
+      tg.fillStyle = '#ffffff'; tg.font = 'bold 84px sans-serif'; tg.fillText(name, 256, 130);
       const tex = new THREE.CanvasTexture(tc); tex.colorSpace = THREE.SRGBColorSpace;
-      const tagSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
-      tagSprite.scale.set(9, 4.5, 1); tagSprite.position.set((x0 + x1) / 2, 4.6, z1 + 4);
-      scene.add(tagSprite);
+      const faceMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5 });
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.9, 0.08), [brassMat, brassMat, brassMat, brassMat, faceMat, faceMat]);
+      plate.position.set(sx + 1.2, 2.95, lz); plate.castShadow = true; scene.add(plate);
     }
   }
 

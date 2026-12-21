@@ -71,6 +71,7 @@ class JarvisServer(private val context: Context, port: Int) : NanoHTTPD(port) {
                 "/speak" -> handleSpeak(session)
                 "/media" -> handleMedia(session)
                 "/ringer" -> handleRinger(session)
+                "/study" -> handleStudy(session)
                 "/location" -> handleLocation()
                 "/notify" -> handleNotify(session)
                 "/vibrate" -> handleVibrate()
@@ -291,6 +292,20 @@ class JarvisServer(private val context: Context, port: Int) : NanoHTTPD(port) {
         val key = readBody(session).optString("key", "")
         return if (PhoneMedia.send(context, key)) json(JSONObject().put("ok", true))
         else json(JSONObject().put("error", "unknown key"), Response.Status.BAD_REQUEST)
+    }
+
+    /** Study mode: {"action":"start","minutes":45} | {"action":"stop"} | {"action":"status"}. */
+    private fun handleStudy(session: IHTTPSession): Response {
+        val body = readBody(session)
+        val (ok, message) = when (body.optString("action", "start")) {
+            "stop" -> StudyMode.stop(context)
+            "status" -> StudyMode.status(context)
+            else -> StudyMode.start(context, body.optInt("minutes", 45), NightLockService.instance)
+        }
+        return json(
+            JSONObject().put("ok", ok).put("message", message),
+            if (ok) Response.Status.OK else Response.Status.BAD_REQUEST
+        )
     }
 
     private fun handleRinger(session: IHTTPSession): Response {

@@ -23,8 +23,10 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import kotlin.random.Random
 
-/** One tappable tile on the Home or Deck page. */
-class Tile(val glyph: String, val label: String, val action: () -> Unit)
+/** One tappable tile on the Home or Deck page. [labelView] is set once the tile is on screen, so its text can change later. */
+class Tile(val glyph: String, val label: String, val action: () -> Unit) {
+    var labelView: TextView? = null
+}
 
 /**
  * Small animation helpers. Everything uses GPU view properties (scale/alpha/translation) or a short,
@@ -105,13 +107,15 @@ object Fx {
                 text = t.glyph; textSize = 24f; gravity = Gravity.CENTER
                 includeFontPadding = false
             })
-            addView(TextView(ctx).apply {
+            val label = TextView(ctx).apply {
                 text = t.label.uppercase(); textSize = 9.5f; gravity = Gravity.CENTER
                 typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
                 setTextColor(ContextCompat.getColor(ctx, R.color.text_dim))
                 maxLines = 2
                 setPadding(0, dp(ctx, 5f), 0, 0)
-            })
+            }
+            addView(label)
+            t.labelView = label
             setOnClickListener { t.action() }
         }
         press(box)

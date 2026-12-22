@@ -294,18 +294,22 @@ class JarvisServer(private val context: Context, port: Int) : NanoHTTPD(port) {
         else json(JSONObject().put("error", "unknown key"), Response.Status.BAD_REQUEST)
     }
 
-    /** Study mode: {"action":"start","minutes":45} | {"action":"stop"} | {"action":"status"}. */
+    /**
+     * Study mode: {"action":"start","minutes":45} | {"action":"stop"} | {"action":"status"}.
+     * The laptop's Do Not Disturb: {"action":"dnd_on"} | {"action":"dnd_off"} (its own reason, never ends a study session).
+     */
     private fun handleStudy(session: IHTTPSession): Response {
         val body = readBody(session)
         val (ok, message) = when (body.optString("action", "start")) {
             "stop" -> StudyMode.stop(context)
             "status" -> StudyMode.status(context)
+            "dnd_on" -> PhoneDnd.setReason(context, PhoneDnd.LAPTOP, true)
+            "dnd_off" -> PhoneDnd.setReason(context, PhoneDnd.LAPTOP, false)
             else -> StudyMode.start(context, body.optInt("minutes", 45), NightLockService.instance)
         }
-        return json(
-            JSONObject().put("ok", ok).put("message", message),
-            if (ok) Response.Status.OK else Response.Status.BAD_REQUEST
-        )
+        val reply = JSONObject().put("ok", ok).put("message", message)
+        if (!ok) reply.put("error", message)
+        return json(reply, if (ok) Response.Status.OK else Response.Status.BAD_REQUEST)
     }
 
     private fun handleRinger(session: IHTTPSession): Response {

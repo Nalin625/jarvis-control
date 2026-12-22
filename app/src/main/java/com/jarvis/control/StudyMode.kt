@@ -1,13 +1,12 @@
 package com.jarvis.control
 
-import android.app.NotificationManager
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
 
 /**
  * Study time on the phone. When it starts, Do Not Disturb turns on and the screen is locked.
- * When the time is up, Do Not Disturb goes off again.
+ * When the time is up, Do Not Disturb goes off again, unless the laptop or the phone tile still keeps it on (see PhoneDnd).
  *
  * Android does not let an app unlock the screen, so you unlock it yourself (fingerprint or PIN).
  * Needs Do Not Disturb access: Settings > Apps > Special access > Do Not Disturb access > Jarvis Control.
@@ -21,8 +20,11 @@ object StudyMode {
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    private fun notifications(ctx: Context) =
-        ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    /** True while a session is running, by its end time. Unlike isActive, this never ends a session. */
+    fun running(ctx: Context): Boolean {
+        val end = prefs(ctx).getLong(KEY_END, 0L)
+        return end != 0L && System.currentTimeMillis() < end
+    }
 
     /** True while a study session is running. An expired session is ended here, so Do Not Disturb never stays on. */
     fun isActive(ctx: Context): Boolean {
@@ -38,13 +40,13 @@ object StudyMode {
     /** -> (ok, message). Turns on Do Not Disturb, locks the screen once, and ends after the minutes. */
     fun start(ctx: Context, minutes: Int, lock: NightLockService?): Pair<Boolean, String> {
         val mins = minutes.coerceIn(1, 480)
-        val nm = notifications(ctx)
-        if (!nm.isNotificationPolicyAccessGranted) {
+        if (!PhoneDnd.hasAccess(ctx)) {
             return Pair(false, "Study mode needs Do Not Disturb access. Open Settings > Apps > Special access > " +
                 "Do Not Disturb access, allow Jarvis Control, then ask me again.")
         }
-        nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE)
+        val wasOn = PhoneDnd.isOn(ctx)
         prefs(ctx).edit().putLong(KEY_END, System.currentTimeMillis() + mins * 60_000L).apply()
+        PhoneDnd.afterChange(ctx, wasOn)
         endRunnable?.let { handler.removeCallbacks(it) }
         val r = Runnable { finish(ctx) }
         endRunnable = r
@@ -58,7 +60,7 @@ object StudyMode {
     fun stop(ctx: Context): Pair<Boolean, String> {
         if (!isActive(ctx)) return Pair(true, "Study mode is not on.")
         finish(ctx)
-        return Pair(true, "Study mode stopped. Do Not Disturb is off.")
+        return Pair(true, "Study mode stopped. " + PhoneDnd.describe(ctx))
     }
 
     fun status(ctx: Context): Pair<Boolean, String> {
@@ -67,12 +69,13 @@ object StudyMode {
         return Pair(true, "Study mode is on: about $left minutes left.")
     }
 
-    /** Ends the session: Do Not Disturb off and the timer cleared. Safe to call more than once. */
+    /** Ends the session: the timer is cleared and the study reason goes away. Safe to call more than once. */
     fun finish(ctx: Context) {
         endRunnable?.let { handler.removeCallbacks(it) }
         endRunnable = null
+        // a recorded session counts as on here, even when its time has just run out
+        val wasOn = prefs(ctx).getLong(KEY_END, 0L) != 0L || PhoneDnd.isOn(ctx)
         prefs(ctx).edit().remove(KEY_END).apply()
-        val nm = notifications(ctx)
-        if (nm.isNotificationPolicyAccessGranted) nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
+        PhoneDnd.afterChange(ctx, wasOn)
     }
 }

@@ -578,8 +578,29 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** The Do not disturb tile, kept so its label can change when Do Not Disturb changes. */
+    private var dndTile: Tile? = null
+
+    private fun dndLabel(): String = if (PhoneDnd.isOn(this)) "Do not disturb: on" else "Do not disturb: off"
+
+    /** Flips the tile's own reason. Without Do Not Disturb access it opens Settings, as before. */
+    private fun toggleDnd() {
+        if (!PhoneDnd.hasAccess(this)) {
+            phoneResult(PhoneTools.openDnd(this))
+            return
+        }
+        phoneResult(PhoneDnd.toggleManual(this).second)
+        refreshDndTile()
+    }
+
+    private fun refreshDndTile() {
+        dndTile?.labelView?.text = dndLabel().uppercase()
+    }
+
     /** PHONE: the phone tools in eight groups. Each group is a card; tapping it opens that group's page. */
     private fun buildPhone() {
+        val dnd = Tile("\ud83c\udf19", dndLabel()) { toggleDnd() }
+        dndTile = dnd
         val groups = listOf(
             PhoneGroup("\uD83D\uDDA5", "LAPTOP", listOf(
                 Tile("\uD83D\uDDC2", "Laptop deck") { showPage(1) },
@@ -628,7 +649,7 @@ class MainActivity : AppCompatActivity() {
             PhoneGroup("\u2699", "SETTINGS", listOf(
                 Tile("\ud83d\udcf6", "Wi-Fi settings") { phoneResult(PhoneTools.openWifi(this)) },
                 Tile("\ud83d\udd35", "Bluetooth") { phoneResult(PhoneTools.openBluetooth(this)) },
-                Tile("\ud83c\udf19", "Do not disturb") { phoneResult(PhoneTools.openDnd(this)) },
+                dnd,
                 Tile("\uD83D\uDDA5", "Display settings") { phoneResult(PhoneTools2.displaySettings(this)) },
                 Tile("\uD83C\uDF9A", "Sound settings") { phoneResult(PhoneTools2.soundSettings(this)) },
                 Tile("\u2708", "Airplane mode") { phoneResult(PhoneTools2.airplaneMode(this)) },
@@ -1692,6 +1713,11 @@ class MainActivity : AppCompatActivity() {
         updateNotifAccessLabel()
         updateScreenUi()
         refreshQuickSwitches()
+        // ends a study session that ran out while the app was closed, so Do Not Disturb does not stay on
+        StudyMode.isActive(this)
+        refreshDndTile()
+        // the laptop can change Do Not Disturb while this screen is up: keep the tile in step
+        PhoneDnd.onChange = { runOnUiThread { refreshDndTile() } }
         FindPhone.stop(this)  // opening the app silences "find my phone"
         // catch up on phone-start events the laptop has not confirmed yet
         Thread { PhoneStartReporter.flush(applicationContext) }.start()
@@ -1725,6 +1751,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        PhoneDnd.onChange = null
         healthHandler.removeCallbacks(healthTick)
         scanAnim?.cancel()
     }

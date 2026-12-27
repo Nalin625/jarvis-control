@@ -395,6 +395,20 @@ function windowPicture(frame) {
   return t;
 }
 
+// the same window, lit: the glass glows warm (brightest at the bottom, like a room lit from below) and the frame and
+// the mullion stay dark. It is the emissive map of the lit windows.
+function glowPicture() {
+  const c = document.createElement('canvas'); c.width = 96; c.height = 144;
+  const g = c.getContext('2d');
+  g.fillStyle = '#000'; g.fillRect(0, 0, 96, 144);
+  const gl = g.createLinearGradient(0, 8, 0, 136);
+  gl.addColorStop(0, '#ffd08a'); gl.addColorStop(1, '#ffffff');
+  g.fillStyle = gl; g.fillRect(8, 8, 80, 128);
+  g.fillStyle = '#000'; g.fillRect(46, 8, 4, 128); g.fillRect(8, 90, 80, 4);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+
 // a lot's frame as a matrix: its base and centre in the world, turned to its street grid (as W in world.js)
 function lotMatrix(lot) {
   return new THREE.Matrix4().makeTranslation(lot.wx, lot.base, lot.wz).multiply(new THREE.Matrix4().makeRotationY(-lot.a));
@@ -485,7 +499,7 @@ export function makeWalls(styles) {
   const pictureA = windowPicture(FRAME_LIGHT), pictureB = windowPicture(FRAME_DARK);
   // lit windows: the same dark glass, with a warm glow that lighting.js turns up after dark
   const litMat = new THREE.MeshStandardMaterial({
-    map: pictureB, roughness: 0.3, metalness: 0.05, emissive: 0xffb866, emissiveIntensity: 0, side: THREE.DoubleSide,
+    map: pictureB, roughness: 0.3, metalness: 0.05, emissive: 0xffb866, emissiveMap: glowPicture(), emissiveIntensity: 0, side: THREE.DoubleSide,
   });
   const glassMat = (picture) => new THREE.MeshStandardMaterial({
     map: picture, roughness: 0.2, metalness: 0.1, envMap: SKY_ENV.texture, envMapIntensity: 0.9, side: THREE.DoubleSide,

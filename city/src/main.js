@@ -13,6 +13,7 @@ import { makeMinimap } from './hud.js';
 import { makeFullMap } from './map.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { createPhone } from './phone.js';
+import { createMotionBlur } from './motionblur.js';
 import * as sfx from './sound.js';
 
 const $ = (id) => document.getElementById(id);
@@ -43,8 +44,10 @@ scene.fog = new THREE.Fog(HORIZON, 190, 680);   // a closer haze, so the far blo
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
 camera.layers.enable(1);                              // the sky is on layer 1 (see sky.js)
+const motion = createMotionBlur(renderer, scene, camera);   // the motion blur for fast driving (motionblur.js)
 function resize() {
   renderer.setSize(window.innerWidth, window.innerHeight, false);
+  motion.setSize(window.innerWidth, window.innerHeight);
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
 }
@@ -358,11 +361,14 @@ function frame(now) {
   else takeLook();                       // drop look drags made on the menu or the map
   placeCamera();
   drawCarParts(cars);                    // the shared car parts follow every car this frame
+  if (LIGHT.lampBeams) LIGHT.lampBeams.draw(camera);   // the lamps' halos turn to face the camera (beams.js)
   if (fullMap.isOpen()) {
     fullMap.draw(P, cars, people.list);
   } else {
     skyDome.updateEnv(renderer, camera.position, dt);   // the glass's reflection of the sky, refreshed as the player moves
-    renderer.render(scene, camera);
+    // the blur grows from 12 m/s (about 43 km/h) to full strength at 26 m/s, and is off on foot and when wrecked
+    motion.setAmount(P.inCar && P.dead <= 0 ? Math.min(1, Math.max(0, (Math.abs(P.inCar.v) - 12) / 14)) * 0.78 : 0);
+    motion.render();
     if (running) minimap(P, cars, people.list);
   }
   playerBody.visible = !P.inCar && P.dead <= 0;

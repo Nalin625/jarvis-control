@@ -3,21 +3,22 @@
 // Traffic and police run on the road graph (layout.js): a road car is at arc length s along a road piece, moving
 // in direction dir (+1 = from the piece's start to its end, -1 back). Traffic keeps to the left of its direction.
 import * as THREE from 'three';
-import { pushOut, solids, rng, WORLD } from './world.js';
+import { pushOut, solids, rng, WORLD, LIGHT } from './world.js';
 import { groundY } from './layout.js';
-import { paintGrain, glassSheen, rimSpokes } from './surfaces.js';
+import { paintGrain, paintNormal, paintRough, glassSheen, rimSpokes, rimMetal, treadNormal, lensGlow } from './surfaces.js';
 
 const MAX_SPEED = 26, MAX_REVERSE = 8;
 const BODY = 1.8;            // collision radius of a car, in metres
 const LANE = 2.8;            // a car's offset from the road centre line
 const COLOURS = [0xc0392b, 0x2471a3, 0xf1c40f, 0x1e8449, 0x7d3c98, 0xdfe6e9, 0x2c3e50, 0xe67e22];
 
-const paint = (c) => new THREE.MeshPhysicalMaterial({ color: c, map: paintGrain(), roughness: 0.34, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.1 });
+const paint = (c) => new THREE.MeshPhysicalMaterial({ color: c, map: paintGrain(), normalMap: paintNormal(), normalScale: new THREE.Vector2(0.3, 0.3),
+  roughnessMap: paintRough(), roughness: 0.34, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.1 });
 const glass = new THREE.MeshStandardMaterial({ color: 0x3a5566, map: glassSheen(), roughness: 0.08, metalness: 0.6 });
-const tyre = new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.9 });
-const rim = new THREE.MeshStandardMaterial({ color: 0xb8bec6, map: rimSpokes(), roughness: 0.3, metalness: 0.8 });
-const lamp = new THREE.MeshStandardMaterial({ color: 0xfff3b0, emissive: 0xfff0a0, emissiveIntensity: 1.6 });
-const tail = new THREE.MeshStandardMaterial({ color: 0x7a0c0c, emissive: 0xff2020, emissiveIntensity: 1.1 });
+const tyre = new THREE.MeshStandardMaterial({ color: 0x151515, normalMap: treadNormal(), normalScale: new THREE.Vector2(0.7, 0.7), roughness: 0.9 });
+const rim = new THREE.MeshStandardMaterial({ color: 0xb8bec6, map: rimSpokes(), metalnessMap: rimMetal(), roughness: 0.3, metalness: 0.8 });
+const lamp = new THREE.MeshStandardMaterial({ color: 0xfff3b0, emissive: 0xfff0a0, emissiveMap: lensGlow(), emissiveIntensity: 1.6 });
+const tail = new THREE.MeshStandardMaterial({ color: 0x7a0c0c, emissive: 0xff2020, emissiveMap: lensGlow(), emissiveIntensity: 1.1 });
 const trim = new THREE.MeshStandardMaterial({ color: 0x202020, roughness: 0.7 });
 
 // The car's shapes are built once and shared by every car. Each part is a rounded side profile pushed out to a
@@ -82,6 +83,7 @@ const SHARED = [
 let shared = null;                        // the six instanced meshes, made when the first car is
 
 function ensureCarParts(scene) {
+  LIGHT.carLampMat = lamp;              // the headlights come on after dark (lighting.js)
   if (shared) return;
   const S = carGeometry();
   shared = SHARED.map((p) => {

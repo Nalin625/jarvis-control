@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { pushOut, rng, WORLD, EDGE } from './world.js';
 import { groundY } from './layout.js';
 import { blocked } from './vehicles.js';
-import { fabric } from './surfaces.js';
+import { fabric, fabricNormal } from './surfaces.js';
 
 const SIDEWALK_GAP = 2;              // a walker's line is this far beyond the road's edge
 const CIVILIANS = 20;
@@ -148,7 +148,8 @@ export function makeHuman(look, photo = null) {
   const style = look.hairStyle || (look.long ? (look.curly ? 'longCurly' : 'long') : (look.curly ? 'curly' : 'short'));
   const g = new THREE.Group();
   const std = (c, rough = 0.8) => new THREE.MeshStandardMaterial({ color: c, roughness: rough });
-  const cloth = (c) => new THREE.MeshStandardMaterial({ color: c, map: fabric(), roughness: 0.85 });   // woven clothes
+  const cloth = (c) => new THREE.MeshStandardMaterial({ color: c, map: fabric(), normalMap: fabricNormal(),
+    normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.85 });   // woven clothes, with the weave in relief
   const mesh = (geo, m, parent, x, y, z) => {
     const o = new THREE.Mesh(geo, m);
     o.position.set(x, y, z);
@@ -191,7 +192,8 @@ export function makeHuman(look, photo = null) {
 
   // dresses: a cone from the waist down, sized to the hips
   const f = b.hip / 0.15;
-  const dressMat = new THREE.MeshStandardMaterial({ color: look.shirt, map: fabric(), roughness: 0.75, side: THREE.DoubleSide });
+  const dressMat = new THREE.MeshStandardMaterial({ color: look.shirt, map: fabric(), normalMap: fabricNormal(),
+    normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.75, side: THREE.DoubleSide });
   if (look.dress === 'mini') {
     const pts = [[0.15, 0.98], [0.19, 0.9], [0.23, 0.74], [0.26, 0.6]].map(([r, y]) => new THREE.Vector2(r * f, y));
     mesh(new THREE.LatheGeometry(pts, 40), dressMat, null, 0, 0, 0).scale.z = b.depth * 1.02;

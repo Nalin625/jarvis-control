@@ -3,6 +3,7 @@
 // reflects. Everything is cheap enough for a phone: one sun, one hemisphere light, one merged mesh for the contact
 // shadows, and only colour changes as the time of day moves on.
 import * as THREE from 'three';
+import { makeNightHdri } from './hdri.js';
 
 const SHADOW_MAP = 1024;     // 1024 is enough at this range, and it is much cheaper on a phone than 2048
 const SHADOW_HALF = 45;      // the shadowed area is 45 m each way from the player
@@ -39,6 +40,15 @@ export function createLighting(scene, renderer, sky, LIGHT) {
   let hour = START_HOUR;
   let dir = sunDirFor(hour);
 
+  // the reflection and fill map: the studio room by day (set in main.js), the night sky after dark (hdri.js)
+  const dayEnv = scene.environment, nightEnv = makeNightHdri(renderer);
+  let night = false;
+  const setEnv = (on) => {
+    if (on === night) return;
+    night = on;
+    scene.environment = on ? nightEnv : dayEnv;
+  };
+
   const apply = () => {
     dir = sunDirFor(hour);
     const e = dir.y;                                               // the sun's height: below 0 is night
@@ -51,8 +61,12 @@ export function createLighting(scene, renderer, sky, LIGHT) {
     hemi.groundColor.set(SKY.groundNight).lerp(scratch.set(SKY.ground), day);
     if (scene.fog) scene.fog.color.set(FOG.night).lerp(scratch.set(FOG.day), day).lerp(scratch.set(FOG.dusk), warm * day * 0.5);   // the haze warms at sunset
     sky.setLight({ dir, day, warm, sunColor: sun.color, fogColor: scene.fog ? scene.fog.color : null });   // the sky follows the hour
+    setEnv(day < (night ? 0.45 : 0.3));   // the night sky takes over once the sun is down; the margin stops dusk flicker
     if (LIGHT.lampMat) LIGHT.lampMat.emissiveIntensity = 0.4 + (1 - day) * 2.6;      // the street lamps come on at dusk
     if (LIGHT.shopGlowMat) LIGHT.shopGlowMat.emissiveIntensity = (1 - day) * 0.9;     // the shop windows light up at night
+    if (LIGHT.carLampMat) LIGHT.carLampMat.emissiveIntensity = 0.5 + (1 - day) * 1.4;   // car headlights: dim by day, bright at night
+    if (LIGHT.lampBeams) LIGHT.lampBeams.setNight(1 - day);                             // the street lamps' beams and halos (beams.js)
+    if (LIGHT.puddles) LIGHT.puddles.setNight(1 - day);   // the wet puddles and their reflections at night (puddles.js)
     if (LIGHT.windowMat) LIGHT.windowMat.emissiveIntensity = (1 - day) * 1.3;        // the lit windows of the flats and offices
     if (LIGHT.poolMat) LIGHT.poolMat.opacity = (1 - day) * 0.6;                       // the warm pools under the street lamps
     renderer.toneMappingExposure = 1.05 + (1 - day) * 0.12;

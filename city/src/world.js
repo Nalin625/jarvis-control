@@ -8,6 +8,8 @@ import { buildGroundWear, buildStreetClutter, buildRooftopClutter } from './deta
 import { makeArchMaterials, buildType } from './architecture.js';
 import { makeFacadeStyles, facadeBox, FLOOR, makeWalls } from './facade.js';
 import { buildSociety } from './society.js';
+import { buildLampBeams } from './beams.js';
+import { buildPuddles } from './puddles.js';
 
 export const STEP = 60;                  // the old grid spacing (the centre and the society still use it)
 export const EDGE = 440;                 // a box that holds the whole city (the outline itself is in WORLD.L)
@@ -191,6 +193,9 @@ export function buildWorld(scene) {
   });
   poles.castShadow = true; heads.castShadow = true;
   scene.add(poles, heads);
+  LIGHT.lampBeams = buildLampBeams(scene, lampPts.map(([x, z]) => [x, groundY(x, z), z]));   // the lamps' beams and halos (beams.js)
+  // wet puddles with planar reflections under the lamps on flat ground (puddles.js; the mirror is at height 0)
+  LIGHT.puddles = buildPuddles(scene, lampPts.filter(([x, z]) => groundY(x, z) === 0));
 
   // a warm pool of light on the pavement under each lamp, fading in at dusk (its opacity is set in lighting.js)
   const poolCanvas = document.createElement('canvas');
@@ -522,7 +527,14 @@ export function buildWorld(scene) {
   }
 
   // the shopfronts: a glass band on the ground floor and a coloured awning above it
-  const shopGlow = new THREE.MeshStandardMaterial({ color: 0x2c4a5e, roughness: 0.2, metalness: 0.3, emissive: 0xffb866, emissiveIntensity: 0 });
+  // the shop windows glow in the middle; the frame along the edges stays dark
+  const shopGlow = new THREE.MeshStandardMaterial({ color: 0x2c4a5e, roughness: 0.2, metalness: 0.3, emissive: 0xffb866, emissiveIntensity: 0,
+    emissiveMap: tex(64, (g, S) => {
+      g.fillStyle = '#ffffff'; g.fillRect(0, 0, S, S);
+      g.fillStyle = '#202020';
+      g.fillRect(0, 0, S, S * 0.06); g.fillRect(0, S * 0.94, S, S * 0.06);
+      g.fillRect(0, 0, S * 0.05, S); g.fillRect(S * 0.95, 0, S * 0.05, S);
+    }) });
   LIGHT.shopGlowMat = shopGlow;
   const shopGlassMesh = new THREE.InstancedMesh(box, shopGlow, Math.max(1, shops.length));
   const awnMesh = new THREE.InstancedMesh(box, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }), Math.max(1, shops.length));

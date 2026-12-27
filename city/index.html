@@ -70,6 +70,7 @@
   .fm-legend { position: absolute; left: 14px; bottom: 18px; padding: 6px 10px; background: rgba(5,8,11,0.6); border-radius: 6px; color: var(--dim); font-size: 12px; line-height: 1.7; }
 
   #btn-phone { right: 14px; top: 150px; width: 62px; height: 62px; border-color: var(--green); box-shadow: 0 0 12px rgba(82,224,122,0.4); font-size: 12px; }
+  #btn-mute { right: 14px; top: 222px; width: 84px; height: 34px; border-radius: 10px; border-color: var(--dim); box-shadow: none; font-size: 11px; }
   #phone { position: fixed; inset: 0; z-index: 6; display: flex; align-items: center; justify-content: center; background: rgba(5,8,11,0.72); }
   #phone.hidden { display: none !important; }
   .ph { width: min(340px, 92vw); max-height: 92vh; overflow: auto; background: #0d141b; border: 2px solid var(--cyan); border-radius: 18px; padding: 14px; box-shadow: 0 0 20px rgba(45,212,255,0.35); }
@@ -85,6 +86,7 @@
   #ph-status { color: var(--dim); margin: 12px 0 16px; min-height: 40px; font-size: 14px; }
   @media (orientation: landscape) and (max-height: 520px) {
     #btn-phone { top: 96px; width: 56px; height: 56px; }
+    #btn-mute { top: 160px; height: 30px; }
   }
 </style>
 </head>
@@ -110,6 +112,7 @@
   <div id="btn-act" class="btn">E</div>
   <div id="btn-reload" class="btn">RELOAD</div>
   <div id="btn-phone" class="btn">PHONE</div>
+  <div id="btn-mute" class="btn">SOUND ON</div>
 </div>
 
 <div id="fullmap" class="hidden">

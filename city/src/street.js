@@ -89,7 +89,7 @@ export function buildStreetLife(scene, G) {
   const pole = new THREE.MeshStandardMaterial({ color: 0x5a3f2a, roughness: 0.9 });
   const binMats = [new THREE.MeshStandardMaterial({ color: 0x2e7d32, roughness: 0.6 }),
     new THREE.MeshStandardMaterial({ color: 0x6d747b, roughness: 0.6 })];
-  const binGeo = new THREE.CylinderGeometry(0.27, 0.24, 0.9, 10);
+  const binGeo = new THREE.CylinderGeometry(0.27, 0.24, 0.9, 24);
   // the small boxes (bench parts, pole crossarms) are collected per material and drawn as one instanced mesh each
   const partsBy = new Map();
   const part = (x0, x1, y0, y1, z0, z1, mat) => {
@@ -114,7 +114,7 @@ export function buildStreetLife(scene, G) {
     }
   };
   const poleAt = (x, z, alongZ) => {
-    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 9, 8), pole);
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 9, 16), pole);
     p.position.set(x, 4.5, z); p.castShadow = true; scene.add(p);
     if (alongZ) part(x - 1.0, x + 1.0, 8.4, 8.55, z - 0.06, z + 0.06, pole);
     else part(x - 0.06, x + 0.06, 8.4, 8.55, z - 1.0, z + 1.0, pole);

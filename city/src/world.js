@@ -179,7 +179,7 @@ export function buildWorld(scene) {
   // street lamps at the junctions: a pole and a lamp head, one instanced mesh each
   const lampPts = net.lampSpots.filter(([x, z]) => L.inside(x, z, 0));
   lampPts.forEach(([x, z]) => trees.push({ x, z, r: 0.25 }));
-  const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.1, 0.14, 7.5, 8),
+  const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.1, 0.14, 7.5, 16),
     new THREE.MeshStandardMaterial({ color: 0x3a3f46, roughness: 0.5, metalness: 0.6 }), Math.max(1, lampPts.length));
   const lampMat = new THREE.MeshStandardMaterial({ color: 0xfff4d6, emissive: 0xffe9b0, emissiveIntensity: 0.4 });
   LIGHT.lampMat = lampMat;

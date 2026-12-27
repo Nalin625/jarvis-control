@@ -5,16 +5,17 @@
 import * as THREE from 'three';
 import { pushOut, solids, rng, WORLD } from './world.js';
 import { groundY } from './layout.js';
+import { paintGrain, glassSheen, rimSpokes } from './surfaces.js';
 
 const MAX_SPEED = 26, MAX_REVERSE = 8;
 const BODY = 1.8;            // collision radius of a car, in metres
 const LANE = 2.8;            // a car's offset from the road centre line
 const COLOURS = [0xc0392b, 0x2471a3, 0xf1c40f, 0x1e8449, 0x7d3c98, 0xdfe6e9, 0x2c3e50, 0xe67e22];
 
-const paint = (c) => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.34, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.1 });
-const glass = new THREE.MeshStandardMaterial({ color: 0x1d2f3a, roughness: 0.08, metalness: 0.6 });
+const paint = (c) => new THREE.MeshPhysicalMaterial({ color: c, map: paintGrain(), roughness: 0.34, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.1 });
+const glass = new THREE.MeshStandardMaterial({ color: 0x3a5566, map: glassSheen(), roughness: 0.08, metalness: 0.6 });
 const tyre = new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.9 });
-const rim = new THREE.MeshStandardMaterial({ color: 0xb8bec6, roughness: 0.3, metalness: 0.8 });
+const rim = new THREE.MeshStandardMaterial({ color: 0xb8bec6, map: rimSpokes(), roughness: 0.3, metalness: 0.8 });
 const lamp = new THREE.MeshStandardMaterial({ color: 0xfff3b0, emissive: 0xfff0a0, emissiveIntensity: 1.6 });
 const tail = new THREE.MeshStandardMaterial({ color: 0x7a0c0c, emissive: 0xff2020, emissiveIntensity: 1.1 });
 const trim = new THREE.MeshStandardMaterial({ color: 0x202020, roughness: 0.7 });
@@ -26,7 +27,7 @@ function extrudeAcross(shape, width, bevel) {
   // ExtrudeGeometry grows the outline by the bevel, so the depth is the width minus both bevels
   const depth = width - 2 * bevel;
   const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel,
-    bevelSegments: 4, curveSegments: 12 });
+    bevelSegments: 8, curveSegments: 24 });
   geo.translate(0, 0, -depth / 2);
   geo.rotateY(-Math.PI / 2);
   return geo;
@@ -54,13 +55,69 @@ function carGeometry() {
   carShapes = {
     body: extrudeAcross(side, 1.9, 0.08),
     cabin: extrudeAcross(cab, 1.6, 0.08),
-    tyre: (() => { const t = new THREE.CylinderGeometry(0.4, 0.4, 0.3, 24); t.rotateZ(Math.PI / 2); return t; })(),
-    rim: (() => { const r = new THREE.CylinderGeometry(0.22, 0.22, 0.32, 18); r.rotateZ(Math.PI / 2); return r; })(),
-    bumper: (() => { const b = new THREE.CapsuleGeometry(0.11, 1.5, 4, 10); b.rotateZ(Math.PI / 2); return b; })(),
-    bar: (() => { const b = new THREE.CapsuleGeometry(0.1, 0.9, 4, 10); b.rotateZ(Math.PI / 2); return b; })(),
-    dome: new THREE.SphereGeometry(0.15, 14, 10),
+    tyre: (() => { const t = new THREE.CylinderGeometry(0.4, 0.4, 0.3, 48); t.rotateZ(Math.PI / 2); return t; })(),
+    rim: (() => { const r = new THREE.CylinderGeometry(0.22, 0.22, 0.32, 36); r.rotateZ(Math.PI / 2); return r; })(),
+    bumper: (() => { const b = new THREE.CapsuleGeometry(0.11, 1.5, 8, 24); b.rotateZ(Math.PI / 2); return b; })(),
+    bar: (() => { const b = new THREE.CapsuleGeometry(0.1, 0.9, 8, 24); b.rotateZ(Math.PI / 2); return b; })(),
+    dome: new THREE.SphereGeometry(0.15, 28, 20),
   };
   return carShapes;
+}
+
+// ---- instanced car parts --------------------------------------------------------------------------
+// Every car has the same wheels, rims, bumpers, mirrors and lights. They are drawn as six instanced meshes, one per
+// part, so all the cars together take six draw calls for those parts instead of about 16 per car. Each car group keeps
+// only its own paint, glass and (for police) lights. drawCarParts places the shared parts every frame, from each car's
+// own transform.
+const CAR_CAP = 64;                       // most cars drawn at once (the game has about 30); later cars get no shared parts
+const WHEELS = [[-0.95, 0.4, -1.3], [0.95, 0.4, -1.3], [-0.95, 0.4, 1.3], [0.95, 0.4, 1.3]];
+const SHARED = [
+  { geo: 'tyre', mat: tyre, at: WHEELS, scale: [1, 1, 1] },
+  { geo: 'rim', mat: rim, at: WHEELS, scale: [1, 1, 1] },
+  { geo: 'bumper', mat: trim, at: [[0, 0.36, 2.12], [0, 0.36, -2.12]], scale: [1, 1, 1] },              // rounded rubber bumpers
+  { geo: 'dome', mat: trim, at: [[-0.98, 1.02, 0.5], [0.98, 1.02, 0.5]], scale: [0.6, 0.8, 1.3] },       // side mirrors
+  { geo: 'dome', mat: lamp, at: [[-0.62, 0.7, 2.1], [0.62, 0.7, 2.1]], scale: [2.0, 0.6, 0.45] },        // headlights
+  { geo: 'dome', mat: tail, at: [[-0.62, 0.74, -2.1], [0.62, 0.74, -2.1]], scale: [2.0, 0.6, 0.45] },    // tail lights
+];
+let shared = null;                        // the six instanced meshes, made when the first car is
+
+function ensureCarParts(scene) {
+  if (shared) return;
+  const S = carGeometry();
+  shared = SHARED.map((p) => {
+    const mesh = new THREE.InstancedMesh(S[p.geo], p.mat, CAR_CAP * p.at.length);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);   // rewritten every frame
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    mesh.frustumCulled = false;           // the cars move, so the bounds of these instances are not kept up to date
+    mesh.count = 0;
+    scene.add(mesh);
+    const local = p.at.map(([x, y, z]) => new THREE.Matrix4().compose(
+      new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(...p.scale)));
+    return { mesh, local };
+  });
+}
+
+const _carM = new THREE.Matrix4(), _partM = new THREE.Matrix4();
+// called every frame with the car list: places each car's shared parts from that car's own transform
+export function drawCarParts(list) {
+  if (!shared) return;
+  const n = Math.min(list.length, CAR_CAP);
+  for (let i = 0; i < n; i++) {
+    const c = list[i];
+    c.g.updateMatrix();
+    _carM.copy(c.g.matrix);
+    for (const p of shared) {
+      const k = p.local.length;
+      for (let j = 0; j < k; j++) {
+        _partM.multiplyMatrices(_carM, p.local[j]);
+        p.mesh.setMatrixAt(i * k + j, _partM);
+      }
+    }
+  }
+  for (const p of shared) {
+    p.mesh.count = n * p.local.length;
+    p.mesh.instanceMatrix.needsUpdate = true;
+  }
 }
 
 export function makeCarMesh(colour, police) {
@@ -77,18 +134,7 @@ export function makeCarMesh(colour, police) {
   const paintMat = paint(colour);
   add(S.body, paintMat, 0, 0, 0);                              // body (painted)
   add(S.cabin, [glass, paintMat], 0, 0, 0);                    // cabin: glass sides, painted pillars and roof
-  for (const x of [-0.95, 0.95]) for (const z of [-1.3, 1.3]) {
-    add(S.tyre, tyre, x, 0.4, z);
-    add(S.rim, rim, x, 0.4, z);
-  }
-  add(S.bumper, trim, 0, 0.36, 2.12);                          // bumpers: rounded rubber
-  add(S.bumper, trim, 0, 0.36, -2.12);
-  add(S.dome, trim, -0.98, 1.02, 0.5, 0.6, 0.8, 1.3);          // side mirrors
-  add(S.dome, trim, 0.98, 1.02, 0.5, 0.6, 0.8, 1.3);
-  add(S.dome, lamp, -0.62, 0.7, 2.1, 2.0, 0.6, 0.45);          // headlights
-  add(S.dome, lamp, 0.62, 0.7, 2.1, 2.0, 0.6, 0.45);
-  add(S.dome, tail, -0.62, 0.74, -2.1, 2.0, 0.6, 0.45);        // tail lights
-  add(S.dome, tail, 0.62, 0.74, -2.1, 2.0, 0.6, 0.45);
+  // wheels, rims, bumpers, mirrors and lights: drawn for all cars by drawCarParts (instanced)
   if (police) {
     add(S.bar, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 }), 0, 1.6, -0.1);
     const red = add(S.dome, new THREE.MeshBasicMaterial({ color: 0xff2b2b }), -0.35, 1.68, -0.1, 1.2, 0.8, 1.2);
@@ -101,6 +147,7 @@ export function makeCarMesh(colour, police) {
 // kind: 'player' | 'parked' | 'traffic' | 'police'
 export function makeCar(scene, kind, x, z, h, colour) {
   const police = kind === 'police';
+  ensureCarParts(scene);
   const g = makeCarMesh(police ? 0x1c2833 : colour, police);
   scene.add(g);
   const car = { g, kind, x, z, h, v: 0, hp: 100, colour, fireCd: 0, stuck: 0, unstick: 0, lane: 0, flicker: 0,

@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { groundY, rng } from './layout.js';
 
 const BOX = new THREE.BoxGeometry(1, 1, 1);
-const CYL = new THREE.CylinderGeometry(1, 1, 1, 12);
+const CYL = new THREE.CylinderGeometry(1, 1, 1, 20);
 const EULER = new THREE.Euler(), QUAT = new THREE.Quaternion(), MAT = new THREE.Matrix4();
 const POS = new THREE.Vector3(), SCALE = new THREE.Vector3(), COL = new THREE.Color();
 const LIFT = 0.045;   // flat marks sit this far above the ground, clear of the road (0.03) and the terrain's own rounding

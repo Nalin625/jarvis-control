@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { pushOut, rng, WORLD, EDGE } from './world.js';
 import { groundY } from './layout.js';
 import { blocked } from './vehicles.js';
+import { fabric } from './surfaces.js';
 
 const SIDEWALK_GAP = 2;              // a walker's line is this far beyond the road's edge
 const CIVILIANS = 20;
@@ -77,7 +78,7 @@ function photoV(ny, f) {
 // The head: a 3D shape with the photo on its front. UVs come from the front of the sphere, so the photo lines up
 // with the face; the back and sides take the photo's skin-coloured edge.
 function headGeometry(h) {
-  const geo = new THREE.SphereGeometry(1, 56, 40);
+  const geo = new THREE.SphereGeometry(1, 84, 56);
   const p = geo.attributes.position;
   const uv = new Float32Array(p.count * 2);
   for (let i = 0; i < p.count; i++) {
@@ -147,6 +148,7 @@ export function makeHuman(look, photo = null) {
   const style = look.hairStyle || (look.long ? (look.curly ? 'longCurly' : 'long') : (look.curly ? 'curly' : 'short'));
   const g = new THREE.Group();
   const std = (c, rough = 0.8) => new THREE.MeshStandardMaterial({ color: c, roughness: rough });
+  const cloth = (c) => new THREE.MeshStandardMaterial({ color: c, map: fabric(), roughness: 0.85 });   // woven clothes
   const mesh = (geo, m, parent, x, y, z) => {
     const o = new THREE.Mesh(geo, m);
     o.position.set(x, y, z);
@@ -155,15 +157,15 @@ export function makeHuman(look, photo = null) {
     return o;
   };
   const ell = (r, m, x, y, z, sx, sy, sz, parent) => {
-    const o = mesh(new THREE.SphereGeometry(r, 16, 12), m, parent, x, y, z);
+    const o = mesh(new THREE.SphereGeometry(r, 28, 20), m, parent, x, y, z);
     o.scale.set(sx, sy, sz);
     return o;
   };
-  const cap = (r, len, m, x, y, z, parent) => mesh(new THREE.CapsuleGeometry(r, len, 4, 10), m, parent, x, y, z);
+  const cap = (r, len, m, x, y, z, parent) => mesh(new THREE.CapsuleGeometry(r, len, 8, 24), m, parent, x, y, z);
 
-  const skin = std(look.skin), shirt = std(look.shirt), pants = std(look.pants);
+  const skin = std(look.skin), shirt = cloth(look.shirt), pants = cloth(look.pants);
   const hair = std(look.hair, 0.55), shoe = std(0x1d1d1d, 0.5);
-  const sleeve = look.jacket !== undefined ? std(look.jacket) : shirt;
+  const sleeve = look.jacket !== undefined ? cloth(look.jacket) : shirt;
 
   // legs: a pivot at each hip. A gown hides the legs; a mini dress shows them as skin.
   const hipX = b.hip * 0.6;
@@ -180,23 +182,23 @@ export function makeHuman(look, photo = null) {
 
   // trunk: one smooth lathe with a waist, squashed front to back, so it is not round
   if (!look.dress) ell(b.hip * 1.02, pants, 0, 0.9, 0, 1, 0.75, b.depth * 0.9);   // trousers cover the hip joints
-  mesh(new THREE.LatheGeometry(trunkPoints(b), 20), shirt, null, 0, 0, 0).scale.z = b.depth;
+  mesh(new THREE.LatheGeometry(trunkPoints(b), 40), shirt, null, 0, 0, 0).scale.z = b.depth;
   if (look.jacket !== undefined) {
     const jp = trunkPoints(b).slice(1, -2).map((v) => new THREE.Vector2(v.x * 1.07 + 0.01, v.y));
-    mesh(new THREE.LatheGeometry(jp, 20), sleeve, null, 0, 0, 0).scale.z = b.depth * 1.06;
+    mesh(new THREE.LatheGeometry(jp, 40), sleeve, null, 0, 0, 0).scale.z = b.depth * 1.06;
   }
-  mesh(new THREE.CylinderGeometry(0.05, 0.055, 0.12, 12), skin, null, 0, 1.56, 0);   // neck
+  mesh(new THREE.CylinderGeometry(0.05, 0.055, 0.12, 24), skin, null, 0, 1.56, 0);   // neck
 
   // dresses: a cone from the waist down, sized to the hips
   const f = b.hip / 0.15;
-  const dressMat = new THREE.MeshStandardMaterial({ color: look.shirt, roughness: 0.75, side: THREE.DoubleSide });
+  const dressMat = new THREE.MeshStandardMaterial({ color: look.shirt, map: fabric(), roughness: 0.75, side: THREE.DoubleSide });
   if (look.dress === 'mini') {
     const pts = [[0.15, 0.98], [0.19, 0.9], [0.23, 0.74], [0.26, 0.6]].map(([r, y]) => new THREE.Vector2(r * f, y));
-    mesh(new THREE.LatheGeometry(pts, 24), dressMat, null, 0, 0, 0).scale.z = b.depth * 1.02;
+    mesh(new THREE.LatheGeometry(pts, 40), dressMat, null, 0, 0, 0).scale.z = b.depth * 1.02;
   } else if (look.dress === 'gown') {
     const pts = [[0.15, 0.98], [0.19, 0.9], [0.2, 0.8], [0.25, 0.55], [0.31, 0.3], [0.36, 0.1], [0.37, 0.05]]
       .map(([r, y]) => new THREE.Vector2(r * f, y));
-    mesh(new THREE.LatheGeometry(pts, 24), dressMat, null, 0, 0, 0).scale.z = b.depth * 1.02;
+    mesh(new THREE.LatheGeometry(pts, 40), dressMat, null, 0, 0, 0).scale.z = b.depth * 1.02;
   }
 
   // the head: the 3D shape with the photo on its front, ears, and hair
@@ -212,7 +214,7 @@ export function makeHuman(look, photo = null) {
   ell(0.026, skin, h.w + 0.002, 0, 0, 0.5, 1, 0.8, headG);
 
   // hair: a cap fitted to the skull, with curls or long hair as the style asks
-  const shell = new THREE.SphereGeometry(1, 48, 32, 0, Math.PI * 2, 0, Math.PI * 0.62);
+  const shell = new THREE.SphereGeometry(1, 72, 48, 0, Math.PI * 2, 0, Math.PI * 0.62);
   deform(shell.attributes.position, h, 1.07, h.hl);
   shell.computeVertexNormals();
   const cap0 = new THREE.Mesh(shell, hair);
@@ -226,7 +228,7 @@ export function makeHuman(look, photo = null) {
       const t = i * golden;
       const dx = Math.sin(a) * Math.cos(t), dy = Math.cos(a), dz = Math.sin(a) * Math.sin(t);
       if (dz > 0.15 && dy < 0.7) continue;     // nothing over the forehead, eyes or cheeks
-      mesh(new THREE.SphereGeometry(0.028 + 0.005 * (i % 3), 12, 9), hair, headG,
+      mesh(new THREE.SphereGeometry(0.028 + 0.005 * (i % 3), 20, 14), hair, headG,
         dx * h.w * 1.1, dy * h.hgt * 1.08, dz * h.d * 1.1);
     }
   }
@@ -234,7 +236,7 @@ export function makeHuman(look, photo = null) {
   if (style === 'longCurly') {
     // long curls falling down the back, in two columns
     for (let k = 0; k < 9; k++) for (const side of [-1, 1]) {
-      mesh(new THREE.SphereGeometry(0.046, 12, 9), hair, headG, side * 0.07, -0.08 - k * 0.042, -0.1 - (k % 2) * 0.02);
+      mesh(new THREE.SphereGeometry(0.046, 20, 14), hair, headG, side * 0.07, -0.08 - k * 0.042, -0.1 - (k % 2) * 0.02);
     }
   }
 

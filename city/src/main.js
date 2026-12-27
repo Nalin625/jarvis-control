@@ -4,7 +4,7 @@ import { buildWorld, pushOut, rng, SPAWN, STEP, EDGE, solids, trees, HOSPITAL, H
 import { createLighting, tuneMaterials } from './lighting.js';
 import { buildContactShade } from './contact.js';
 import { createPeople, makeHuman } from './people.js';
-import { makeCar, sync, drive, bumpCars, driveTraffic, policeStep, spawnPolice, spawnTraffic, spawnParked, inSolid } from './vehicles.js';
+import { makeCar, sync, drive, bumpCars, driveTraffic, policeStep, spawnPolice, spawnTraffic, spawnParked, inSolid, drawCarParts } from './vehicles.js';
 import { groundY } from './layout.js';
 import { buildSkyline } from './skyline.js';
 import { createSky } from './sky.js';
@@ -13,6 +13,7 @@ import { makeMinimap } from './hud.js';
 import { makeFullMap } from './map.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { createPhone } from './phone.js';
+import * as sfx from './sound.js';
 
 const $ = (id) => document.getElementById(id);
 const WALK = 4.2, RUN = 7.6;
@@ -127,6 +128,7 @@ let tracerTimer = 0;
 function fire() {
   P.ammo--;
   P.fireCd = FIRE_CD;
+  sfx.shot();
   const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
   const [fx, fz] = fwdOf(cam.yaw);
   const dx = fx * cp, dy = -sp, dz = fz * cp;
@@ -143,13 +145,15 @@ function fire() {
   }
   if (hit) {
     const killed = people.hurt(hit.person, 60, hit.head);
-    if (killed) { P.kills++; say(hit.person.friend ? hit.person.name + ' DOWN' : 'DOWN', 1.2); }
+    if (killed) { P.kills++; sfx.kill(); say(hit.person.friend ? hit.person.name + ' DOWN' : 'DOWN', 1.2); }
   }
 }
 
 function die() {
   P.hp = 0;
   P.dead = 3.5;
+  sfx.siren(false);
+  sfx.engine(0, false);
   if (P.inCar) { P.inCar.kind = 'parked'; P.inCar.v = 0; P.inCar = null; }
   stars = 0;
   clearPolice();
@@ -162,6 +166,7 @@ function die() {
 
 function hurtPlayer(d) {
   if (P.dead > 0) return;
+  sfx.hurt();
   P.hp -= d;
   P.lastHurt = T;
   if (P.hp <= 0) die();
@@ -181,12 +186,14 @@ function getIn(c) {
   c.kind = 'player';
   P.inCar = c;
   P.y = 0; P.vy = 0;
+  sfx.click(true);
   say('IN CAR', 1.2);
 }
 function getOut() {
   const c = P.inCar, [rx, rz] = rightOf(c.h);
   c.kind = 'parked'; c.v = 0;
   P.inCar = null;
+  sfx.click(false);
   P.x = c.x + rx * 2.4; P.z = c.z + rz * 2.4;
   pushOut(P, 0.4, groundY(P.x, P.z));
 }
@@ -256,7 +263,7 @@ function step(dt) {
     if (c.kind === 'traffic') { driveTraffic(c, dt, cars, rand); sync(c); }
     if (c.kind === 'player' && Math.abs(c.v) > 4) {
       const k = people.runOver(c.x, c.z, CAR_R, false);
-      if (k) { P.kills += k; addWanted(1); say('HIT AND RUN', 1.5); }
+      if (k) { P.kills += k; addWanted(1); sfx.crash(); say('HIT AND RUN', 1.5); }
     } else if (c.kind !== 'player' && Math.abs(c.v) > 4) {
       people.runOver(c.x, c.z, CAR_R, true);
     }
@@ -269,12 +276,14 @@ function step(dt) {
     c.fireCd -= dt;
     if (th.shoot && c.fireCd <= 0 && P.dead <= 0) {
       c.fireCd = POLICE_FIRE;
+      sfx.shot(0.4);
       if (Math.random() < 0.3 + 0.06 * stars) hurtPlayer(POLICE_DMG);
     }
     if (c.expire !== undefined) { c.expire -= dt; if (c.expire <= 0) removeCar(n); }
     else if (th.d > 170) removeCar(n);
   }
   if (stars === 0) clearPolice();
+  sfx.siren(stars > 0 && P.dead <= 0);
   if (stars > 0 && T - lastDecay > 1 && P.dead <= 0) {
     // the spawn pass: up to four police cars for a wanted level
     const want = Math.min(4, stars);
@@ -290,6 +299,7 @@ function step(dt) {
     if (near || T - P.lastHurt > 8) P.hp = Math.min(100, P.hp + (near ? 20 : 6) * dt);
   }
 
+  sfx.engine(P.inCar ? Math.abs(P.inCar.v) : 0, !!P.inCar && P.dead <= 0);
   people.update(dt, P.x, P.z);
   phone.update(dt);
   updateHud(dt);
@@ -347,6 +357,7 @@ function frame(now) {
   if (running && !fullMap.isOpen()) step(dt);   // the world waits while the full map is open
   else takeLook();                       // drop look drags made on the menu or the map
   placeCamera();
+  drawCarParts(cars);                    // the shared car parts follow every car this frame
   if (fullMap.isOpen()) {
     fullMap.draw(P, cars, people.list);
   } else {
@@ -366,6 +377,7 @@ requestAnimationFrame(frame);
 
 // ---- menu, controls and the test hook ------------------------------------------------------------
 function start() {
+  sfx.unlock();                  // the browser allows sound only after this tap
   running = true;
   $('menu').classList.add('hidden');
   $('hud').classList.remove('hidden');
@@ -382,6 +394,10 @@ const phone = createPhone({
 });
 phone.bind();
 $('btn-phone').addEventListener('pointerdown', (e) => { e.preventDefault(); phone.open(); });
+const muteBtn = $('btn-mute');
+const showMute = () => { muteBtn.textContent = sfx.isMuted() ? 'SOUND OFF' : 'SOUND ON'; };
+muteBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); sfx.toggleMute(); showMute(); });
+showMute();
 
 // Used by the headless tests (and to freeze the world while the menu is up).
 window.city = {

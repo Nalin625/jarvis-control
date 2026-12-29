@@ -13,8 +13,8 @@ import { buildSociety } from './society.js';
 import { buildLampBeams } from './beams.js';
 import { buildPuddles } from './puddles.js';
 import { growWood } from './trees3d.js';
-import { meshGeometry } from './meshes/decode.js';
-import { swayMaterial } from './wind.js';
+import { LEAF_SHAPES, leafTexture, leafCardGeometry, leafDepthMaterial } from './foliage.js';
+import { swayMaterial, swayDepthMaterial } from './wind.js';
 import { groundMaps } from './terrain.js';
 import { makeTerrainMaterials } from './terrainmat.js';
 import { addGrassArea, buildGrass } from './grass.js';
@@ -621,22 +621,29 @@ export function buildWorld(scene) {
     scene.add(inst);
   }
 
-  // trees: a trunk, and a crown of smooth lumps (Blender shapes canopyA/B, from city/tools/make_meshes.py). Each kind has
+  // trees: a trunk, and a crown of leaf cards clustered around a few clumps (foliage.js). Each kind has
   // fewer, larger lumps than the old icosahedrons: blobs x lump^3 keeps the crown's volume about the same as before.
   const TREE_KIND = {
-    neem: { trunk: 3.6, crown: 7.4, r: [4.2, 3.3, 4.2], blobs: 5, lump: 1.73, girth: 1.5, w: 3.6, h: 3.6, palette: ['#2f7d3a', '#3d8a3f', '#2a6e34', '#4a9a3e', '#5aa84a'] },
-    cone: { trunk: 1.8, crown: 5.8, r: [1.6, 4.0, 1.6], blobs: 4, lump: 1.65, girth: 1.2, w: 2.0, h: 3.4, palette: ['#245c2e', '#1f5227', '#2b6a36', '#1a4a24'] },
-    umbrella: { trunk: 3.0, crown: 6.6, r: [5.0, 1.6, 5.0], blobs: 5, lump: 1.78, girth: 1.4, w: 3.4, h: 3.4, palette: ['#2f7d3a', '#3d8a3f', '#4a9a3e'], flowers: ['#d9542b', '#e8762d', '#c0392b', '#f0a040'] },
+    neem: { trunk: 3.6, crown: 7.4, r: [4.2, 3.3, 4.2], blobs: 5, leaves: 60, lump: 1.73, girth: 1.5, w: 3.6, h: 3.6, palette: ['#2f7d3a', '#3d8a3f', '#2a6e34', '#4a9a3e', '#5aa84a'] },
+    cone: { trunk: 1.8, crown: 5.8, r: [1.6, 4.0, 1.6], blobs: 4, leaves: 60, lump: 1.65, girth: 1.2, w: 2.0, h: 3.4, palette: ['#245c2e', '#1f5227', '#2b6a36', '#1a4a24'] },
+    umbrella: { trunk: 3.0, crown: 6.6, r: [5.0, 1.6, 5.0], blobs: 5, leaves: 60, lump: 1.78, girth: 1.4, w: 3.4, h: 3.4, palette: ['#2f7d3a', '#3d8a3f', '#4a9a3e'], flowers: ['#d9542b', '#e8762d', '#c0392b', '#f0a040'] },
   };
   // tree variety: each tree gets its own size, leaf tint and wood frame, from random sources of its own. The wood is
-  // grown from one of three seeds (trees3d.js); the leaves are 3D faceted clumps in the crown, placed with rand() as before.
+  // grown from one of three seeds (trees3d.js); the leaves are cards clustered around each clump of the crown (foliage.js).
   const tv = rng(5577);
   const TINTS = [[1, 1, 1], [0.9, 1.08, 0.82], [0.78, 0.95, 0.8], [1.06, 1.0, 0.8], [0.95, 0.86, 0.72], [0.84, 1.0, 0.9]];
-  const qBlob = new THREE.Quaternion(), eBlob = new THREE.Euler(), oneBlob = new THREE.Vector3(1, 1, 1);
   const SEED = { neem: 11, cone: 22, umbrella: 33 };
   const FRAMES = 3;                          // how many different wood frames each kind of tree has
   const lv = rng(9911);                      // the leaf colours' own random source
-  const leafMat = swayMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }), { leaf: true });
+  // the leaf cards: the leaf picture is cut out (alpha test), the tree's tint sets the green, and the wind sways them
+  const leafMats = [];
+  const leafDepths = [];
+  for (let v = 0; v < LEAF_SHAPES; v++) {
+    // the faint green glow keeps the leaves in a crown's shade from going black (leaves let light through)
+    leafMats.push(swayMaterial(new THREE.MeshStandardMaterial({ map: leafTexture(v), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8, emissive: 0x12300b }), { leaf: true }));
+    leafDepths.push(swayDepthMaterial(leafDepthMaterial(v)));
+  }
+  const qCard = new THREE.Quaternion(), eCard = new THREE.Euler();
   for (const kind of ['neem', 'cone', 'umbrella']) {
     const P = TREE_KIND[kind], list = TREE[kind];
     if (!list.length) continue;
@@ -653,36 +660,54 @@ export function buildWorld(scene) {
       scene.add(m);
       woodM.push(m);
     }
-    // the crowns: two Blender shapes, canopyA and canopyB, each its own instanced mesh; a blob picks one at random. Each
-    // blob also stores its tree's base, so the wind (wind.js) can bend the crown from the ground up.
-    const nLump = list.length * P.blobs;
-    const crowns = [0, 1].map((v) => {
-      const geo = meshGeometry(v ? 'canopyB' : 'canopyA');
-      const base = new Float32Array(nLump * 3);
+    // the crown: a cloud of leaf cards around each clump of the kind. Each card stores its tree's base, so the wind
+    // (wind.js) moves the crown from the ground up.
+    // one mesh per leaf shape, so each card can take its shape's picture
+    const nLeaf = list.length * P.blobs * P.leaves;
+    const crowns = leafMats.map((mat, v) => {
+      const geo = leafCardGeometry();
+      const base = new Float32Array(nLeaf * 3), axis = new Float32Array(nLeaf * 3);
       geo.setAttribute('aBase', new THREE.InstancedBufferAttribute(base, 3));
-      const m = new THREE.InstancedMesh(geo, leafMat, nLump);
+      geo.setAttribute('aAxis', new THREE.InstancedBufferAttribute(axis, 3));
+      const m = new THREE.InstancedMesh(geo, mat, nLeaf);
+      m.customDepthMaterial = leafDepths[v];
       m.count = 0;
       m.castShadow = true; m.receiveShadow = true;
       scene.add(m);
-      return { m, base, n: 0 };
+      return { m, base, axis, n: 0 };
     });
     const fill = new Array(FRAMES).fill(0);
     list.forEach(([tx, tz], t) => {
       const ty = groundY(tx, tz), { sc, tint, f } = info[t];
       mz.compose(new THREE.Vector3(tx, ty, tz), new THREE.Quaternion(), new THREE.Vector3(sc, sc, sc));
       woodM[f].setMatrixAt(fill[f]++, mz);
-      const bs = P.w * 0.5 * P.lump * sc;      // the lump's radius (the canopy shapes are about 1 unit across)
+      const bs = P.w * 0.5 * P.lump * sc;      // the clump's radius
+      const leafSize = P.w * 0.34 * sc;         // a leaf card's size, before its own random scale
+      const RIM = P.r[0] * sc * 0.9;            // the crown's rim: no leaf goes out past it sideways
       for (let k = 0; k < P.blobs; k++) {
         const th = Math.acos(2 * rand() - 1), ph = 2 * Math.PI * rand(), fr = 0.45 + 0.5 * rand();
-        eBlob.set(rand() * 0.4 - 0.2, rand() * Math.PI * 2, rand() * 0.4 - 0.2);
-        const c = crowns[rand() < 0.5 ? 0 : 1];
-        mz.compose(
-          new THREE.Vector3(tx + P.r[0] * fr * sc * Math.sin(th) * Math.cos(ph), ty + P.crown * sc + P.r[1] * fr * sc * Math.cos(th), tz + P.r[2] * fr * sc * Math.sin(th) * Math.sin(ph)),
-          qBlob.setFromEuler(eBlob), new THREE.Vector3(bs, bs, bs));
-        c.m.setMatrixAt(c.n, mz);
-        c.m.setColorAt(c.n, new THREE.Color(tint[0], tint[1], tint[2]).multiply(pal[Math.floor(lv() * pal.length)]));
-        c.base[c.n * 3] = tx; c.base[c.n * 3 + 1] = ty; c.base[c.n * 3 + 2] = tz;
-        c.n++;
+        const cx = tx + P.r[0] * fr * sc * Math.sin(th) * Math.cos(ph);
+        const cy = ty + P.crown * sc + P.r[1] * fr * sc * Math.cos(th);
+        const cz = tz + P.r[2] * fr * sc * Math.sin(th) * Math.sin(ph);
+        for (let j = 0; j < P.leaves; j++) {
+          // a leaf somewhere in the clump, turned at random, its size a little varied
+          // the spread stays inside the clump's radius, and the crown inside its rim, so no leaf strays out past it
+          const dth = Math.acos(2 * rand() - 1), dph = 2 * Math.PI * rand(), rr = bs * (0.25 + 0.75 * rand());
+          eCard.set(rand() * Math.PI, rand() * Math.PI * 2, rand() * Math.PI);
+          const s = leafSize * (0.7 + 0.6 * rand());
+          let px = cx + rr * Math.sin(dth) * Math.cos(dph), py = cy + rr * 0.8 * Math.cos(dth), pz = cz + rr * Math.sin(dth) * Math.sin(dph);
+          const reach = Math.hypot(px - tx, pz - tz);
+          if (reach > RIM) { px = tx + (px - tx) * RIM / reach; pz = tz + (pz - tz) * RIM / reach; }
+          mz.compose(new THREE.Vector3(px, py, pz), qCard.setFromEuler(eCard), new THREE.Vector3(s, s, s));
+          const c = crowns[Math.floor(rand() * LEAF_SHAPES)];
+          c.m.setMatrixAt(c.n, mz);
+          // each leaf takes a palette green and its own brightness, so no two leaves in a clump match
+          const shade = 0.82 + 0.36 * lv();
+          c.m.setColorAt(c.n, new THREE.Color(tint[0], tint[1], tint[2]).multiply(pal[Math.floor(lv() * pal.length)]).multiplyScalar(shade));
+          c.base[c.n * 3] = tx; c.base[c.n * 3 + 1] = ty; c.base[c.n * 3 + 2] = tz;
+          c.axis[c.n * 3] = cx; c.axis[c.n * 3 + 1] = cy; c.axis[c.n * 3 + 2] = cz;
+          c.n++;
+        }
       }
     });
     woodM.forEach((m) => { m.instanceMatrix.needsUpdate = true; });
@@ -691,6 +716,7 @@ export function buildWorld(scene) {
       c.m.instanceMatrix.needsUpdate = true;
       if (c.m.instanceColor) c.m.instanceColor.needsUpdate = true;
       c.m.geometry.attributes.aBase.needsUpdate = true;
+      c.m.geometry.attributes.aAxis.needsUpdate = true;
     }
   }
 

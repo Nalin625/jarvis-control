@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { buildWorld, pushOut, freeSpot, rng, SPAWN, STEP, EDGE, solids, trees, HOSPITAL, HORIZON, LIGHT } from './world.js';
 import { createLighting, tuneMaterials } from './lighting.js';
 import { buildContactShade } from './contact.js';
-import { createPeople, makeHuman } from './people.js';
+import { createPeople } from './people.js';
+import { makeHuman } from './humans.js';
 import { makeCar, sync, drive, bumpCars, driveTraffic, policeStep, spawnPolice, spawnTraffic, spawnParked, inSolid, drawCarParts } from './vehicles.js';
 import { groundY } from './layout.js';
 import { buildSkyline } from './skyline.js';
@@ -73,9 +74,10 @@ buildContactShade(scene, solids);                        // the contact shade: t
 const people = createPeople(scene, FACES, NAMES);
 // your own body: your photo on the head, hidden while you drive
 const PLAYER_SKIN = 0xe0ac69;
-const playerBody = makeHuman({ shirt: 0x2d6cdf, pants: 0x2c3e50, skin: PLAYER_SKIN, hair: 0x1b1b1b, curly: false, long: false, sleeve: 'long' }, FACES[0] || null);
-playerBody.scale.setScalar(1.70 / 1.81);   // 5 ft 7 in: the body is 1.81 m as built
-scene.add(playerBody);
+const PLAYER_SCALE = 1.70 / 1.81;   // 5 ft 7 in: the body is 1.81 m as built
+const playerHuman = makeHuman({ body: 'civSlim', hairVariant: 'hairCiv_short', shirt: 0x2d6cdf, pants: 0x2c3e50, skin: PLAYER_SKIN,
+  hair: 0x1b1b1b, sleeve: 'long' }, FACES[0] || null, scene, [PLAYER_SCALE, PLAYER_SCALE, PLAYER_SCALE]);
+const playerPrev = { x: null, z: null };   // last frame's place, for how fast the body walks
 const cars = [];
 const rand = rng(4242);
 spawnParked(scene, 16, cars, rand);                                   // parked cars along the kerbs
@@ -436,12 +438,14 @@ function frame(now) {
     motion.render();
     if (running) minimap(P, cars, people.list);
   }
-  playerBody.visible = !P.inCar && P.dead <= 0 && !camInside;
-  playerBody.position.set(P.x, groundY(P.x, P.z) + P.y, P.z);
-  playerBody.rotation.y = P.h;
-  const u = playerBody.userData, sw = P.phase && P.y === 0 ? Math.sin(P.phase) * 0.6 : 0;
-  u.legL.rotation.x = sw; u.legR.rotation.x = -sw;
-  u.armL.rotation.x = -sw * 0.7; u.armR.rotation.x = sw * 0.7;
+  // your body: it walks or runs at the pace you move on foot, stands still in the air, and is hidden while you drive
+  const moved = playerPrev.x === null ? 0 : Math.hypot(P.x - playerPrev.x, P.z - playerPrev.z) / Math.max(dt, 1e-3);
+  playerPrev.x = P.x; playerPrev.z = P.z;
+  playerHuman.setVisible(!P.inCar && P.dead <= 0 && !camInside);
+  playerHuman.group.position.set(P.x, groundY(P.x, P.z) + P.y, P.z);
+  playerHuman.group.rotation.y = P.h;
+  playerHuman.play(P.y === 0 ? moved : 0);
+  playerHuman.update(dt);
 }
 let lastNow = performance.now();
 requestAnimationFrame(frame);

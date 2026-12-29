@@ -126,13 +126,41 @@ function pinnedDistance(x, z) {
   const d = (r) => Math.hypot(Math.max(r.x0 - x, 0, x - r.x1), Math.max(r.z0 - z, 0, z - r.z1));
   return Math.min(d(CENTRE_RECT), d(SOCIETY_RECT));
 }
+// Displacement: real relief on the grass beyond the ring road. The terrain mesh (world.js) is built from this same
+// function, so the cars, people and props stand on exactly the ground that is drawn. Zero on the city and its ring road.
+let OUTLINE = null;   // the city outline, set by buildLayout
+function hash2(i, j) {
+  let h = Math.imul(i, 374761393) ^ Math.imul(j, 668265263);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 2147483648 - 1;   // in [-1, 1)
+}
+// smooth value noise, about [-1, 1]; one lattice cell per unit
+function vnoise(x, z) {
+  const i = Math.floor(x), j = Math.floor(z), fx = x - i, fz = z - j;
+  const u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz);
+  const a = hash2(i, j), b = hash2(i + 1, j), c = hash2(i, j + 1), d = hash2(i + 1, j + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+// three octaves: rolling banks about 60 m across, with smaller bumps down to about 13 m
+function relief(x, z) {
+  return 1.0 * vnoise(x / 60, z / 60) + 0.4 * vnoise(x / 26 + 17.3, z / 26 - 9.1) + 0.12 * vnoise(x / 13 - 3.7, z / 13 + 21.4);
+}
+// flat on the ring road and for 18 m beyond it, then full relief by 40 m out
+function groundDetail(x, z) {
+  if (!OUTLINE || Math.hypot(x, z) < 300) return 0;   // the outline never comes within about 335 m of the centre
+  let edge = Infinity;
+  for (let i = 0; i < OUTLINE.length; i++) edge = Math.min(edge, insideDist(OUTLINE[i], OUTLINE[(i + 1) % OUTLINE.length], { x, z }));
+  const out = -edge;   // roughly how far beyond the outline this point lies
+  if (out <= 18) return 0;
+  const t = Math.min(1, (out - 18) / 22), m = t * t * (3 - 2 * t);
+  return m * relief(x, z);
+}
 export function groundY(x, z) {
   const t = Math.max(0, Math.min(1, (pinnedDistance(x, z) - 20) / 60));
   const w = t * t * (3 - 2 * t);
-  if (w <= 0) return 0;
-  const h = 1.6 * Math.sin(x * 0.0062 + 0.7) * Math.cos(z * 0.0049 + 1.9)
-    + 1.1 * Math.sin((x + z) * 0.0093 + 2.3) + 0.7 * Math.cos((x - 1.3 * z) * 0.0117 + 0.4);
-  return h * w;
+  const h = w <= 0 ? 0 : (1.6 * Math.sin(x * 0.0062 + 0.7) * Math.cos(z * 0.0049 + 1.9)
+    + 1.1 * Math.sin((x + z) * 0.0093 + 2.3) + 0.7 * Math.cos((x - 1.3 * z) * 0.0117 + 0.4)) * w;
+  return h + groundDetail(x, z);
 }
 
 // ---------- the layout ----------
@@ -149,6 +177,7 @@ export function buildLayout(seed = 20260612) {
   const CORNERS = [[-180, -180], [60, -180], [60, 180], [-180, 180], [60, -120], [360, -120], [360, 540], [60, 540]];
   for (const [x, z] of CORNERS) { const d = Math.hypot(x, z) || 1; pts.push({ x: x + (x / d) * 34, z: z + (z / d) * 34 }); }
   const outline = hull(pts);
+  OUTLINE = outline;   // the displacement (groundDetail) keeps off the city
 
   // 2. cells. The pinned centre and society are whole cells; the rest of the outline is cut into convex pieces.
   const big = 1e4;

@@ -46,10 +46,11 @@ export function buildSkyline(scene) {
     blocks.push({ x, z, w, d, h, turn, colour, glassy, crown, spire, ch, sh, base: groundY(x, z) - 1 });
   }
 
-  const concrete = new THREE.MeshLambertMaterial({ map: gridTexture('#ffffff', 'rgba(40,56,72,0.55)'), fog: true });
-  const glass = new THREE.MeshLambertMaterial({ map: gridTexture('#6f96ad', 'rgba(205,225,235,0.55)'), fog: true });
-  const crownMat = new THREE.MeshLambertMaterial({ color: 0xd9d3c5, fog: true });
-  const spireMat = new THREE.MeshLambertMaterial({ color: 0x59606a, fog: true });
+  // standard (PBR) materials, like the rest of the city, so the towers take the same light and channels
+  const concrete = new THREE.MeshStandardMaterial({ map: gridTexture('#ffffff', 'rgba(40,56,72,0.55)'), roughness: 0.85, fog: true });
+  const glass = new THREE.MeshStandardMaterial({ map: gridTexture('#6f96ad', 'rgba(205,225,235,0.55)'), roughness: 0.3, metalness: 0.2, fog: true });
+  const crownMat = new THREE.MeshStandardMaterial({ color: 0xd9d3c5, roughness: 0.8, fog: true });
+  const spireMat = new THREE.MeshStandardMaterial({ color: 0x59606a, roughness: 0.5, metalness: 0.4, fog: true });
   const q = new THREE.Quaternion(), m = new THREE.Matrix4(), up = new THREE.Vector3(0, 1, 0);
   // one InstancedMesh for a list of blocks: pose gives each one's centre and size, colour (optional) its tint
   const instanced = (list, material, pose, colour, name) => {

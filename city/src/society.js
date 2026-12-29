@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { makeWaterMesh } from './water.js';
+import { addGrassArea, addGrassBlock } from './grass.js';
 
 // Prateek Grand City, Siddharth Vihar, Ghaziabad. The layout follows the master roof plan the user sent: the township strip
 // (about 290 by 535 m, matched here by a 300 m by 660 m grid of 60 m blocks, 5 by 11), with the club at the top centre and
@@ -132,7 +134,6 @@ export function buildSociety(scene, C) {
   const colMat = new THREE.MeshStandardMaterial({ color: 0xf1ead8, roughness: 0.6 });
   const ceilingMat = new THREE.MeshStandardMaterial({ color: 0xf1ead8, roughness: 0.6, side: THREE.DoubleSide });
   const pathMat = new THREE.MeshStandardMaterial({ color: 0xd9d1bd, roughness: 0.9 });
-  const poolMat = new THREE.MeshStandardMaterial({ color: 0x3ba7c9, roughness: 0.08, metalness: 0.1 });
   const courtMat = new THREE.MeshStandardMaterial({ color: 0x3f6fa0, roughness: 0.7 });
   const lineMat = new THREE.MeshStandardMaterial({ color: 0xf4f4f4, roughness: 0.6 });
   const sandPit = new THREE.MeshStandardMaterial({ color: 0xe2cf9a, roughness: 1 });
@@ -165,12 +166,17 @@ export function buildSociety(scene, C) {
   const flatAt = (x0, x1, z0, z1, mat, y) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), mat);
     m.rotation.x = -Math.PI / 2; m.position.set((x0 + x1) / 2, y, (z0 + z1) / 2); m.receiveShadow = true; scene.add(m);
+    // the lawns grow grass (grass.js); any other flat surface on the ground keeps the grass off its place
+    const box = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+    if (mat === grassMat) addGrassArea(box); else addGrassBlock(box);
     return m;
   };
   const flatShape = (shape, x, y, z, mat, up2) => {
     const o = new THREE.Mesh(new THREE.ShapeGeometry(shape), mat);
     o.rotation.x = up2 ? -Math.PI / 2 : Math.PI / 2;
     o.position.set(x, y, z); o.receiveShadow = true; scene.add(o);
+    // a flat shape on the ground (a walk, say) is laid flat, so its shape's y runs along -z
+    if (up2 && mat !== grassMat) addGrassBlock(shape.getPoints(12).map((p) => [x + p.x, z - p.y]));
     return o;
   };
   const boxAt = (x0, x1, y0, y1, z0, z1, mat) => {
@@ -501,6 +507,8 @@ export function buildSociety(scene, C) {
     const PC = { x: (px0 + px1) / 2, z: (pz0 + pz1) / 2 };
     const pool = new THREE.Mesh(new THREE.ShapeGeometry(poolPath(new THREE.Shape(), 0)), mosaic());
     pool.rotation.x = -Math.PI / 2; pool.position.set(PC.x, 0.09, PC.z); pool.receiveShadow = true; scene.add(pool);
+    // the water itself, a little under the coping: it moves, bends the light from the mosaic, and foams at the edge (water.js)
+    scene.add(makeWaterMesh(poolPath(new THREE.Shape(), 0), { x: PC.x, y: 0.11, z: PC.z }));
     const copeP = poolPath(new THREE.Shape(), 0.4);
     copeP.holes.push(poolPath(new THREE.Path(), 0));
     const cope = new THREE.Mesh(new THREE.ExtrudeGeometry(copeP, { depth: 0.12, bevelEnabled: false, curveSegments: 12 }), cream);
@@ -647,8 +655,7 @@ export function buildSociety(scene, C) {
     const b = block(4, 0);
     paved(270 - 1.2, 270 + 1.2, B.z0 + B.t + 4, b.z1);
     lawn(b.x0, b.x1, b.z0, b.z1);
-    const fountain = new THREE.Mesh(new THREE.ShapeGeometry(polyPath(new THREE.Shape(), 3.5, 8, Math.PI / 8)), poolMat);
-    fountain.rotation.x = -Math.PI / 2; fountain.position.set(270, 0.09, b.z0 + 24); fountain.receiveShadow = true; scene.add(fountain);
+    scene.add(makeWaterMesh(polyPath(new THREE.Shape(), 3.5, 8, Math.PI / 8), { x: 270, y: 0.11, z: b.z0 + 24 }));   // the fountain's water (water.js)
     const copingF = polyPath(new THREE.Shape(), 3.9, 8, Math.PI / 8);   // a stone coping round the basin
     copingF.holes.push(polyPath(new THREE.Path(), 3.5, 8, Math.PI / 8));
     const coping = new THREE.Mesh(new THREE.ExtrudeGeometry(copingF, { depth: 0.3, bevelEnabled: false }), cream);

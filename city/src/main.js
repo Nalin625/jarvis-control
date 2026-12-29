@@ -1,6 +1,6 @@
 // DOWNTOWN: an open city on foot and in cars. Walk, run, jump, shoot, steal cars, drive, and get chased by police.
 import * as THREE from 'three';
-import { buildWorld, pushOut, rng, SPAWN, STEP, EDGE, solids, trees, HOSPITAL, HORIZON, LIGHT } from './world.js';
+import { buildWorld, pushOut, freeSpot, rng, SPAWN, STEP, EDGE, solids, trees, HOSPITAL, HORIZON, LIGHT } from './world.js';
 import { createLighting, tuneMaterials } from './lighting.js';
 import { buildContactShade } from './contact.js';
 import { createPeople, makeHuman } from './people.js';
@@ -15,6 +15,10 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { createPhone } from './phone.js';
 import { createMotionBlur } from './motionblur.js';
 import * as sfx from './sound.js';
+import { initScreens, bootDone, enterPlay, onTitle } from './screens.js';
+import { applyPbr } from './surfaces.js';
+import { WATER_TIME, updateWater } from './water.js';
+import { updateGrass } from './grass.js';
 
 const $ = (id) => document.getElementById(id);
 const WALK = 4.2, RUN = 7.6;
@@ -33,7 +37,10 @@ const COLOURS = [0xc0392b, 0x2471a3, 0xf1c40f, 0x1e8449, 0x7d3c98, 0xdfe6e9, 0x2
 
 // ---- three.js setup -------------------------------------------------------------------------------
 const renderer = new THREE.WebGLRenderer({ canvas: $('gl'), antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+// the resolution: as sharp as the screen allows, up to 2x; it steps down while the frame rate is low (tuneResolution)
+const RES_MAX = Math.min(window.devicePixelRatio || 1, 2);
+let resScale = RES_MAX;
+renderer.setPixelRatio(resScale);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -60,6 +67,7 @@ const skyDome = createSky(scene);
 const sky = skyDome.mesh;                             // the dome follows the camera (see placeCamera)
 buildSkyline(scene);                                    // the distant towers beyond the city's edge
 const L = createLighting(scene, renderer, skyDome, LIGHT);   // the sun, the sky colours, the day and night cycle
+applyPbr(scene);                                         // bumps, roughness and metal on every lit surface (surfaces.js)
 tuneMaterials(scene);                                    // how much each material reflects (before people and cars)
 buildContactShade(scene, solids);                        // the contact shade: the feet, walls and corners of the solids (contact.js)
 const people = createPeople(scene, FACES, NAMES);
@@ -77,11 +85,27 @@ spawnTraffic(scene, 8, cars, world.start.x, world.start.z, rand);     // traffic
 const P = { x: world.start.x, z: world.start.z, h: 0, y: 0, vy: 0, hp: 100, ammo: MAG, reload: 0, fireCd: 0,
   inCar: null, dead: 0, lastHurt: -99, kills: 0, camYaw: 0 };
 const cam = { yaw: 0, pitch: 0.35 };
+let camInside = false;              // the camera is so close (looking up) that the player's own body is hidden
+let fpsFrames = 0, fpsTime = 0;     // the frame rate, counted over half a second
 let running = false, T = 0, stars = 0, lastCrime = -99, lastWitness = -99, feedTimer = 0;
 let bannerTimer = 0, lastDecay = 0;
 const minimap = makeMinimap($('minimap'));
-const fullMap = makeFullMap($('fullmap'), $('fm-canvas'));   // the whole city, opened by a double tap on the minimap (map.js)
-bindDoubleTap($('minimap'), () => { if (running && !fullMap.isOpen()) fullMap.open(P); });
+// The whole city (map.js): opened by the MAP button or a double tap on the minimap. A tapped spot is teleported to.
+const openFullMap = () => { if (running && !fullMap.isOpen()) fullMap.open(P); };
+const fullMap = makeFullMap($('fullmap'), $('fm-canvas'), (x, z) => teleportTo(x, z));
+bindDoubleTap($('minimap'), openFullMap);
+$('btn-map').addEventListener('pointerdown', (e) => { e.preventDefault(); openFullMap(); });
+
+// Teleport from the map: the player goes to the nearest free spot to the tapped place, on foot or in the car they are
+// driving (then the car goes too). The spot is clear of buildings, trees and the edge of the city.
+function teleportTo(x, z) {
+  const car = P.inCar;
+  const spot = freeSpot(x, z, car ? 1.6 : 0.6);
+  if (!spot) { say('NO ROOM THERE', 2); return; }
+  P.x = spot.x; P.z = spot.z; P.y = 0; P.vy = 0;
+  if (car) { car.x = spot.x; car.z = spot.z; car.v = 0; }
+  say('TELEPORTED', 2);
+}
 const tracerGeo = new THREE.BufferGeometry();
 const tracer = new THREE.Line(tracerGeo, new THREE.LineBasicMaterial({ color: 0xfff1a0 }));
 tracer.visible = false;
@@ -210,7 +234,8 @@ function step(dt) {
   const look = takeLook();
   // look: arrows and drag turn the camera (only when not steering a car on keys we also use)
   cam.yaw -= i.turn * 2.4 * dt + look.dx * 0.006;
-  cam.pitch = Math.max(0.05, Math.min(1.1, cam.pitch + i.tilt * 1.2 * dt + look.dy * 0.004));
+  // up to about 83 degrees above the horizon and about 86 degrees down (the arrows and a drag on the right side)
+  cam.pitch = Math.max(-1.45, Math.min(1.5, cam.pitch + i.tilt * 1.2 * dt + look.dy * 0.004));
 
   if (P.dead > 0) {
     P.dead -= dt;
@@ -316,13 +341,31 @@ function removeCar(n) {
 
 // ---- camera, HUD and drawing ---------------------------------------------------------------------
 function placeCamera() {
+  if (onTitle()) {   // the logo and the title: a slow turn high over the city (screens.js)
+    const a = performance.now() / 1000 * 0.035;
+    camera.position.set(Math.cos(a) * 300, 190, Math.sin(a) * 300);
+    camera.lookAt(0, 0, 0);
+    L.follow(0, 0);
+    sky.position.copy(camera.position);
+    return;
+  }
   const c = P.inCar;
   const tx = P.x, tz = P.z, ty = groundY(tx, tz) + (c ? 1.2 : P.y + 1.6);
   const dist = c ? 9 : 5.2;
   const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
   const [fx, fz] = fwdOf(cam.yaw);
-  camera.position.set(tx - fx * dist * cp, ty + dist * sp + 0.8, tz - fz * dist * cp);
-  camera.lookAt(tx, ty + 0.4, tz);
+  // The camera hangs back from the eye along the view direction (the one a shot takes). Looking up, it slides in
+  // until it sits at the eye (by a pitch of about -0.9), so the sky is seen from the player's own point of view. In a
+  // car it stops 4 m back and stays above the ground.
+  const up = Math.max(0, Math.min(1, -cam.pitch / 0.9));
+  const d = dist - (dist - (c ? 4 : 0)) * up;
+  const ex = tx, ey = ty + 0.4, ez = tz;
+  const cx = ex - fx * cp * d, cz = ez - fz * cp * d;
+  const floor = groundY(tx, tz) + 0.35 + (c ? 1.65 * up : 0);
+  const cy = Math.max(floor, ey + sp * d);
+  camera.position.set(cx, cy, cz);
+  camera.lookAt(cx + fx * cp, cy - sp, cz + fz * cp);
+  camInside = !c && d < 1.2;
   // the sun and the sky follow you, so shadows stay around you
   L.follow(P.x, P.z);
   sky.position.copy(camera.position);
@@ -353,13 +396,35 @@ function updateHud(dt) {
   setText('kills', 'KO ' + P.kills, '_t');
 }
 
+// The resolution follows the frame rate, read every half second: a quarter step down after two seconds of slow frames,
+// and back up after four seconds of fast ones. It never goes above the screen's own density (2x) or below 1x.
+let slowReadings = 0, fastReadings = 0;
+function tuneResolution(fps) {
+  slowReadings = fps < 24 ? slowReadings + 1 : 0;
+  fastReadings = fps > 50 ? fastReadings + 1 : 0;
+  let next = resScale;
+  if (slowReadings >= 4 && resScale > 1) { next = Math.max(1, resScale - 0.25); slowReadings = 0; }
+  else if (fastReadings >= 8 && resScale < RES_MAX) { next = Math.min(RES_MAX, resScale + 0.25); fastReadings = 0; }
+  if (next !== resScale) { resScale = next; renderer.setPixelRatio(resScale); resize(); }
+}
+
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.05, (now - lastNow) / 1000);
+  WATER_TIME.value = now / 1000;   // the waves on the pool, the fountain and the puddles (water.js)
+  const raw = (now - lastNow) / 1000;
+  const dt = Math.min(0.05, raw);
   lastNow = now;
+  fpsFrames++; fpsTime += raw;
+  if (fpsTime >= 0.5) {
+    const fps = fpsFrames / fpsTime;
+    setText('fps', Math.round(fps) + ' FPS', '_fps'); fpsFrames = 0; fpsTime = 0;
+    tuneResolution(fps);
+  }
   if (running && !fullMap.isOpen()) step(dt);   // the world waits while the full map is open
   else takeLook();                       // drop look drags made on the menu or the map
   placeCamera();
+  updateGrass(camera.position, now / 1000);   // the wind's clock, and the grass grown or freed around the camera (grass.js)
+  updateWater(camera);                   // the water near the camera refracts; the rest uses the simpler material (water.js)
   drawCarParts(cars);                    // the shared car parts follow every car this frame
   if (LIGHT.lampBeams) LIGHT.lampBeams.draw(camera);   // the lamps' halos turn to face the camera (beams.js)
   if (fullMap.isOpen()) {
@@ -371,7 +436,7 @@ function frame(now) {
     motion.render();
     if (running) minimap(P, cars, people.list);
   }
-  playerBody.visible = !P.inCar && P.dead <= 0;
+  playerBody.visible = !P.inCar && P.dead <= 0 && !camInside;
   playerBody.position.set(P.x, groundY(P.x, P.z) + P.y, P.z);
   playerBody.rotation.y = P.h;
   const u = playerBody.userData, sw = P.phase && P.y === 0 ? Math.sin(P.phase) * 0.6 : 0;
@@ -385,11 +450,15 @@ requestAnimationFrame(frame);
 function start() {
   sfx.unlock();                  // the browser allows sound only after this tap
   running = true;
-  $('menu').classList.add('hidden');
+  enterPlay();                   // the title, pause and how-to screens go (screens.js)
   $('hud').classList.remove('hidden');
   say('Welcome to Prateek Finest', 2);
 }
-$('btn-play').addEventListener('click', start);
+initScreens({
+  play: start,
+  pause: () => { running = false; },
+  resume: () => { running = true; },
+});
 bindButtons();
 bindStick($('stick'), $('knob'));
 bindLook($('look'));
@@ -400,10 +469,7 @@ const phone = createPhone({
 });
 phone.bind();
 $('btn-phone').addEventListener('pointerdown', (e) => { e.preventDefault(); phone.open(); });
-const muteBtn = $('btn-mute');
-const showMute = () => { muteBtn.textContent = sfx.isMuted() ? 'SOUND OFF' : 'SOUND ON'; };
-muteBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); sfx.toggleMute(); showMute(); });
-showMute();
+bootDone();                      // the logo gives way to the title once the city is built (screens.js)
 
 // Used by the headless tests (and to freeze the world while the menu is up).
 window.city = {

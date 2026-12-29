@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { pushOut, rng, WORLD, EDGE } from './world.js';
 import { groundY } from './layout.js';
 import { blocked } from './vehicles.js';
-import { fabric, fabricNormal } from './surfaces.js';
+import { fabric, fabricNormal, applyPbr } from './surfaces.js';
 
 const SIDEWALK_GAP = 2;              // a walker's line is this far beyond the road's edge
 const CIVILIANS = 20;
@@ -259,6 +259,7 @@ export function makeHuman(look, photo = null) {
   }
 
   g.userData = { legL: hipL, legR: hipR, armL: shL, armR: shR, head: headG };
+  applyPbr(g);   // the skin, hair and any parts without their own channels (surfaces.js)
   return g;
 }
 

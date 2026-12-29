@@ -44,13 +44,15 @@ export function takeLook() {
   return r;
 }
 
+// A held button: the class 'on' lights it while the finger is down (the CSS shows it).
 const down = (el, on, off) => {
   el.addEventListener('pointerdown', (e) => {
     e.preventDefault();
+    el.classList.add('on');
     on();
     try { el.setPointerCapture(e.pointerId); } catch (_) { /* synthetic pointers */ }
   });
-  const up = (e) => { e.preventDefault(); off(); };
+  const up = (e) => { e.preventDefault(); el.classList.remove('on'); off(); };
   el.addEventListener('pointerup', up);
   el.addEventListener('pointercancel', up);
   el.addEventListener('lostpointercapture', up);

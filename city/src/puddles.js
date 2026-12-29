@@ -8,12 +8,14 @@
 // centre, and world.js only passes the lamps there.
 import * as THREE from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
+import { WAVE_GLSL, WATER_TIME } from './water.js';
 
 const SEG = 16;          // the edge of each puddle, in segments
 const RADIUS = 2.4;      // a puddle's radius, in metres
 const PUDDLE_Y = 0.03;   // just above the ground, so the puddles do not flicker against it
 
-// the puddle shader: the reflection, tinted, and faded out at the puddle's edge (the 'fade' attribute)
+// the puddle shader: the reflection, tinted, and faded out at the puddle's edge (the 'fade' attribute). The water's
+// waves (water.js) push the reflection about a little, so the puddle ripples the way the pool does.
 const PUDDLE = {
   name: 'WetPuddle',
   uniforms: {
@@ -21,25 +23,34 @@ const PUDDLE = {
     tDiffuse: { value: null },
     textureMatrix: { value: null },
     opacity: { value: 0 },
+    time: { value: 0 },
   },
   vertexShader: /* glsl */`
     uniform mat4 textureMatrix;
     attribute float fade;
     varying vec4 vUv;
     varying float vFade;
+    varying vec2 vXZ;
     void main() {
       vUv = textureMatrix * vec4(position, 1.0);
       vFade = fade;
+      vXZ = (modelMatrix * vec4(position, 1.0)).xz;
       gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
     }`,
   fragmentShader: /* glsl */`
     uniform vec3 color;
     uniform sampler2D tDiffuse;
     uniform float opacity;
+    uniform float time;
     varying vec4 vUv;
     varying float vFade;
+    varying vec2 vXZ;
+    ${WAVE_GLSL}
     void main() {
-      vec4 base = texture2DProj(tDiffuse, vUv);
+      vec2 ws = waterSlope(vXZ, time);
+      vec4 uv = vUv;
+      uv.xy += ws * 0.06 * uv.w;   // a small push of the reflection by the waves' slope
+      vec4 base = texture2DProj(tDiffuse, uv);
       gl_FragColor = vec4(base.rgb * color, vFade * opacity);
     }`,
 };
@@ -76,6 +87,7 @@ export function buildPuddles(scene, spots) {
   let tick = 0;
   const redraw = refl.onBeforeRender;
   refl.onBeforeRender = function (renderer, s, camera) {
+    refl.material.uniforms.time.value = WATER_TIME.value;   // the ripples move every frame
     if ((tick++ & 1) === 0) redraw.call(this, renderer, s, camera);
   };
 

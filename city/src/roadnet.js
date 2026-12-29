@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { groundY } from './layout.js';
 
 const KERB_H = 0.16, KERB_W = 0.35;   // kerb height and width
+const TILE_M = 16;   // the asphalt picture repeats every 16 m, across and along: world-space UVs, so no stretching
 const TRIM = 9;                        // kerbs, dashes and trees stop this far short of a junction
 
 // a growing triangle mesh: rows of vertices, then one indexed geometry
@@ -23,11 +24,11 @@ function strip(S, A, B) {
 }
 function fan(S, cx, cy, cz, r, seg = 18) {
   const base = S.n;
-  S.p.push(cx, cy, cz); S.uv.push(0.5, 0.5);
+  S.p.push(cx, cy, cz); S.uv.push(cx / TILE_M, cz / TILE_M);
   for (let k = 0; k <= seg; k++) {
     const th = (k / seg) * Math.PI * 2;
     S.p.push(cx + Math.cos(th) * r, cy, cz + Math.sin(th) * r);
-    S.uv.push(0.5 + Math.cos(th) * 0.5, 0.5 + Math.sin(th) * 0.5);
+    S.uv.push((cx + Math.cos(th) * r) / TILE_M, (cz + Math.sin(th) * r) / TILE_M);
   }
   for (let k = 0; k < seg; k++) S.idx.push(base, base + 2 + k, base + 1 + k);
   S.n += seg + 2;
@@ -67,8 +68,9 @@ export function buildRoadNetwork(scene, L, M) {
     for (const r of rows) {
       const nx = -r.tz, nz = r.tx;
       const yc = groundY(r.x, r.z) + 0.03;
-      left.push([r.x + nx * hw, yc, r.z + nz * hw, r.s / 8, hw / 6]);
-      right.push([r.x - nx * hw, yc, r.z - nz * hw, r.s / 8, -hw / 6]);
+      const ax = r.x + nx * hw, az = r.z + nz * hw, bx = r.x - nx * hw, bz = r.z - nz * hw;
+      left.push([ax, yc, az, ax / TILE_M, az / TILE_M]);
+      right.push([bx, yc, bz, bx / TILE_M, bz / TILE_M]);
     }
     strip(asphalt, left, right);
 

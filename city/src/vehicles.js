@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { pushOut, solids, rng, WORLD, LIGHT } from './world.js';
 import { groundY } from './layout.js';
-import { paintGrain, paintNormal, paintRough, glassSheen, rimSpokes, rimMetal, treadNormal, lensGlow } from './surfaces.js';
+import { paintGrain, paintNormal, paintRough, glassSheen, rimSpokes, rimMetal, treadNormal, lensGlow, applyPbr } from './surfaces.js';
 
 const MAX_SPEED = 26, MAX_REVERSE = 8;
 const BODY = 1.8;            // collision radius of a car, in metres
@@ -143,6 +143,7 @@ export function makeCarMesh(colour, police) {
     const blue = add(S.dome, new THREE.MeshBasicMaterial({ color: 0x2b6bff }), 0.35, 1.68, -0.1, 1.2, 0.8, 1.2);
     g.userData.lights = [red, blue];
   }
+  applyPbr(g);   // the trim, bumpers and any other part without channels of its own (surfaces.js)
   return g;
 }
 

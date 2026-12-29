@@ -186,7 +186,7 @@ function texOf(canvas, colour) {
   const t = new THREE.CanvasTexture(canvas);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   if (colour) t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = 16;
   return t;
 }
 
@@ -391,7 +391,7 @@ function windowPicture(frame) {
   g.fillStyle = gl; g.fillRect(8, 8, 80, 128);
   g.fillStyle = frame; g.fillRect(46, 8, 4, 128); g.fillRect(8, 90, 80, 4);
   g.fillStyle = 'rgba(255,255,255,0.16)'; g.fillRect(14, 14, 14, 62);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16;
   return t;
 }
 
@@ -405,7 +405,7 @@ function glowPicture() {
   gl.addColorStop(0, '#ffd08a'); gl.addColorStop(1, '#ffffff');
   g.fillStyle = gl; g.fillRect(8, 8, 80, 128);
   g.fillStyle = '#000'; g.fillRect(46, 8, 4, 128); g.fillRect(8, 90, 80, 4);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16;
   return t;
 }
 

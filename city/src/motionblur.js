@@ -20,7 +20,8 @@ export function createMotionBlur(renderer, scene, camera) {
   composer.addPass(new OutputPass());              // tone mapping and colour space, as the renderer does on screen
   let amount = 0;
   return {
-    setSize(w, h) { composer.setSize(w, h); },
+    // the composer follows the renderer's resolution, which main.js may change as the frame rate moves
+    setSize(w, h) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); },
     // a: 0 for no blur, up to about 0.8 for a long trail
     setAmount(a) { amount = a; after.uniforms['damp'].value = a; },
     render() {

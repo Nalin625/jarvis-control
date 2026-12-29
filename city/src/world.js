@@ -10,6 +10,10 @@ import { makeFacadeStyles, facadeBox, FLOOR, makeWalls } from './facade.js';
 import { buildSociety } from './society.js';
 import { buildLampBeams } from './beams.js';
 import { buildPuddles } from './puddles.js';
+import { growWood } from './trees3d.js';
+import { groundMaps } from './terrain.js';
+import { makeTerrainMaterials } from './terrainmat.js';
+import { addGrassArea, buildGrass } from './grass.js';
 
 export const STEP = 60;                  // the old grid spacing (the centre and the society still use it)
 export const EDGE = 440;                 // a box that holds the whole city (the outline itself is in WORLD.L)
@@ -57,7 +61,7 @@ function tex(size, paint, rx = 1, ry = 1) {
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.repeat.set(rx, ry);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = 16;
   return t;
 }
 // the same texture with its own repeat (shares the picture, so it is cheap)
@@ -67,28 +71,14 @@ function tiled(t, rx, ry) {
   c.needsUpdate = true;
   return c;
 }
-function speckle(ctx, size, r, base, amp, count) {
-  for (let i = 0; i < count; i++) {
-    const v = Math.round(base + (r() - 0.5) * amp);
-    ctx.fillStyle = `rgb(${v},${v},${v})`;
-    ctx.fillRect(r() * size, r() * size, 2, 2);
-  }
-}
 
-// Ground: a grid of heights over the whole city and beyond. Pale paving inside the outline, green-grey outside.
-function buildTerrain(scene, L, mat) {
-  const half = 600, n = 150;
+// Ground: a grid of heights over the whole city and beyond. The material (terrainmat.js) blends the surfaces.
+function buildTerrain(scene, mat) {
+  const half = 600, n = 240;   // 5 m cells, fine enough for the displaced relief (layout.js groundY)
   const g = new THREE.PlaneGeometry(half * 2, half * 2, n, n);
   g.rotateX(-Math.PI / 2);
-  const pos = g.attributes.position, col = [];
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), z = pos.getZ(i);
-    pos.setY(i, groundY(x, z));
-    const inside = L.inside(x, z, -4);
-    const c = inside ? [1, 1, 1] : [0.55, 0.7, 0.42];
-    col.push(c[0], c[1], c[2]);
-  }
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) pos.setY(i, groundY(pos.getX(i), pos.getZ(i)));
   g.computeVertexNormals();
   const m = new THREE.Mesh(g, mat);
   m.receiveShadow = true;
@@ -100,7 +90,6 @@ export function buildWorld(scene) {
   const L = buildLayout();
   WORLD.L = L;
   const rand = rng(20260612);
-  const r2 = rng(99);
   const box = new THREE.BoxGeometry(1, 1, 1);
   const m4 = new THREE.Matrix4(), mz = new THREE.Matrix4();
   const up = new THREE.Vector3(0, 1, 0);
@@ -129,14 +118,8 @@ export function buildWorld(scene) {
       x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) });
   };
 
-  // textures: asphalt, sidewalk slabs, grass, and a building facade with windows
-  const asphalt = tex(128, (g, s) => { g.fillStyle = '#4a4e55'; g.fillRect(0, 0, s, s); speckle(g, s, r2, 80, 70, 1400); }, 1, 1);
-  const slabs = tex(128, (g, s) => {
-    g.fillStyle = '#bfc4c9'; g.fillRect(0, 0, s, s); speckle(g, s, r2, 185, 40, 500);
-    g.strokeStyle = '#9ba2a9'; g.lineWidth = 3;
-    for (let k = 0; k <= s; k += s / 2) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k, s); g.stroke(); g.beginPath(); g.moveTo(0, k); g.lineTo(s, k); g.stroke(); }
-  }, 1, 1);
-  const grassT = tex(128, (g, s) => { g.fillStyle = '#4f8f4a'; g.fillRect(0, 0, s, s); speckle(g, s, r2, 110, 90, 1600); }, 1, 1);
+  // textures: asphalt (1024 px, with normal and roughness maps, see terrain.js), and a building facade with windows
+  const asphalt = groundMaps('asphalt', 1, 1);
   const facade = tex(128, (g, s) => {
     g.fillStyle = '#ffffff'; g.fillRect(0, 0, s, s);
     g.fillStyle = '#c9c9c9'; g.fillRect(0, s - 6, s, 6);                    // floor slab
@@ -148,9 +131,9 @@ export function buildWorld(scene) {
     g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(x + 6, y + 4, 18, h - 8);   // reflection
     g.fillStyle = '#d9d9d9'; g.fillRect(x - 6, y + h + 4, w + 12, 4);       // sill
   }, 1, 1);
-  const grassMat = new THREE.MeshStandardMaterial({ map: tiled(grassT, 60, 60), roughness: 1 });
-  const ground = new THREE.MeshStandardMaterial({ map: tiled(slabs, 70, 70), vertexColors: true, roughness: 0.95 });
-  const road = new THREE.MeshStandardMaterial({ map: asphalt, roughness: 0.9 });
+  // the ground (grass, soil, gravel and concrete, blended) and the lawns (grass), both from terrainmat.js
+  const { ground, grass: grassMat } = makeTerrainMaterials(L);
+  const road = new THREE.MeshStandardMaterial({ map: asphalt.map, normalMap: asphalt.normalMap, roughnessMap: asphalt.roughnessMap, roughness: 1 });
   const paint = new THREE.MeshBasicMaterial({ color: 0xf2d24a });
   const bark = new THREE.MeshStandardMaterial({ color: 0x6b4a2b, roughness: 1 });
   const leaves = [0x2f7d3a, 0x3d8a3f, 0x2a6e34].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9, flatShading: true }));
@@ -174,7 +157,7 @@ export function buildWorld(scene) {
   const roofMat = new THREE.MeshStandardMaterial({ color: 0xa0583a, roughness: 0.7 });
 
   // the ground, the roads and what goes with them
-  buildTerrain(scene, L, ground);
+  buildTerrain(scene, ground);
   const net = buildRoadNetwork(scene, L, { asphalt: road, kerb: kerbMat, paint, zebra: zebraMat });
   buildGroundWear(scene, L);                       // grime at the kerbs, repair patches, paving slabs (detail.js)
 
@@ -407,9 +390,22 @@ export function buildWorld(scene) {
     if (lot.park) {
       // a park: grass, and seven trees
       const G = newGroup(lot);
-      const pg = new THREE.Mesh(new THREE.PlaneGeometry(lot.hu * 2, lot.hv * 2), grassMat);
-      pg.rotation.x = -Math.PI / 2; pg.position.set(0, 0.04, 0);
+      // the lawn is laid on the ground, 4 cm above it, with a vertex about every 2 m: the lot's base is its lowest point,
+      // so a flat plane would be buried wherever the outer city's hills rise
+      const pgeo = new THREE.PlaneGeometry(lot.hu * 2, lot.hv * 2, Math.ceil(lot.hu), Math.ceil(lot.hv));
+      pgeo.rotateX(-Math.PI / 2);
+      const pos = pgeo.attributes.position;
+      for (let k = 0; k < pos.count; k++) {
+        const p = W(lot, pos.getX(k), pos.getZ(k));
+        pos.setY(k, groundY(p.x, p.z) - lot.base + 0.04);
+      }
+      pgeo.computeVertexNormals();
+      const pg = new THREE.Mesh(pgeo, grassMat);
       pg.receiveShadow = true; G.add(pg);
+      // the park's lawn corners, in the world, so grass.js can grow blades on it
+      addGrassArea([[-lot.hu, -lot.hv], [lot.hu, -lot.hv], [lot.hu, lot.hv], [-lot.hu, lot.hv]].map(([u, v]) => {
+        const p = W(lot, u, v); return [p.x, p.z];
+      }));
       for (let t = 0; t < 7; t++) {
         const u = (rand() * 2 - 1) * (lot.hu - 3), v = (rand() * 2 - 1) * (lot.hv - 3);
         const w = W(lot, u, v);
@@ -627,55 +623,54 @@ export function buildWorld(scene) {
     cone: { trunk: 1.8, crown: 5.8, r: [1.6, 4.0, 1.6], blobs: 18, w: 2.0, h: 3.4, palette: ['#245c2e', '#1f5227', '#2b6a36', '#1a4a24'] },
     umbrella: { trunk: 3.0, crown: 6.6, r: [5.0, 1.6, 5.0], blobs: 28, w: 3.4, h: 3.4, palette: ['#2f7d3a', '#3d8a3f', '#4a9a3e'], flowers: ['#d9542b', '#e8762d', '#c0392b', '#f0a040'] },
   };
-  const cluster = (P, seed) => {
-    const lr = rng(seed);
-    return tex(256, (g, sz) => {
-      for (let k = 0; k < 120; k++) {
-        const x = lr() * sz, y = lr() * sz, a = lr() * Math.PI * 2, Lf = 18 + lr() * 16;
-        g.save(); g.translate(x, y); g.rotate(a);
-        g.fillStyle = P.palette[Math.floor(lr() * P.palette.length)];
-        g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(Lf * 0.5, -Lf * 0.42, Lf, 0); g.quadraticCurveTo(Lf * 0.5, Lf * 0.42, 0, 0); g.fill();
-        g.restore();
-      }
-      if (P.flowers) for (let k = 0; k < 50; k++) {
-        g.fillStyle = P.flowers[Math.floor(lr() * P.flowers.length)];
-        g.beginPath(); g.arc(lr() * sz, lr() * sz, 3 + lr() * 3, 0, Math.PI * 2); g.fill();
-      }
-    });
-  };
-  // tree variety: each tree gets its own size and leaf tint, from a random source of its own
+  // tree variety: each tree gets its own size, leaf tint and wood frame, from random sources of its own. The wood is
+  // grown from one of three seeds (trees3d.js); the leaves are 3D faceted clumps in the crown, placed with rand() as before.
   const tv = rng(5577);
   const TINTS = [[1, 1, 1], [0.9, 1.08, 0.82], [0.78, 0.95, 0.8], [1.06, 1.0, 0.8], [0.95, 0.86, 0.72], [0.84, 1.0, 0.9]];
   const qBlob = new THREE.Quaternion(), eBlob = new THREE.Euler(), oneBlob = new THREE.Vector3(1, 1, 1);
   const SEED = { neem: 11, cone: 22, umbrella: 33 };
+  const FRAMES = 3;                          // how many different wood frames each kind of tree has
+  const lv = rng(9911);                      // the leaf colours' own random source
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: 0.8 });
   for (const kind of ['neem', 'cone', 'umbrella']) {
     const P = TREE_KIND[kind], list = TREE[kind];
     if (!list.length) continue;
-    const trunkM = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22, 0.32, 1, 7), bark, list.length);
-    const blobM = new THREE.InstancedMesh(new THREE.PlaneGeometry(P.w, P.h),
-      new THREE.MeshStandardMaterial({ map: cluster(P, SEED[kind]), alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.8 }),
-      list.length * P.blobs);
+    const pal = P.palette.map((h) => new THREE.Color(h));
+    // each tree's size, tint and frame, drawn first from tv (its own source)
+    const info = list.map(() => ({ sc: 0.78 + tv() * 0.5, tint: TINTS[Math.floor(tv() * TINTS.length)], f: Math.floor(tv() * FRAMES) }));
+    const counts = new Array(FRAMES).fill(0);
+    info.forEach((T) => { counts[T.f]++; });
+    const woodM = [];
+    for (let f = 0; f < FRAMES; f++) {
+      const m = new THREE.InstancedMesh(growWood(SEED[kind] * 10 + f, P.crown * 0.7), bark, Math.max(1, counts[f]));
+      m.count = counts[f];
+      m.castShadow = true;
+      scene.add(m);
+      woodM.push(m);
+    }
+    const leafM = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(P.w * 0.5, 0), leafMat, list.length * P.blobs);
+    leafM.castShadow = true; leafM.receiveShadow = true;
+    scene.add(leafM);
+    const fill = new Array(FRAMES).fill(0);
     let n = 0;
     list.forEach(([tx, tz], t) => {
-      const ty = groundY(tx, tz);
-      // this tree's size and leaf tint, from its own random source (the shared rand() draws below are unchanged)
-      const sc = 0.78 + tv() * 0.5, tn = TINTS[Math.floor(tv() * TINTS.length)];
-      const sz = new THREE.Vector3(sc, sc, sc), tc = new THREE.Color(tn[0], tn[1], tn[2]);
-      mz.compose(new THREE.Vector3(tx, ty + P.trunk * sc / 2, tz), new THREE.Quaternion(), new THREE.Vector3(1, P.trunk * sc, 1));
-      trunkM.setMatrixAt(t, mz);
+      const ty = groundY(tx, tz), { sc, tint, f } = info[t];
+      mz.compose(new THREE.Vector3(tx, ty, tz), new THREE.Quaternion(), new THREE.Vector3(sc, sc, sc));
+      woodM[f].setMatrixAt(fill[f]++, mz);
       for (let k = 0; k < P.blobs; k++) {
-        const th = Math.acos(2 * rand() - 1), ph = 2 * Math.PI * rand(), f = 0.45 + 0.5 * rand();
+        const th = Math.acos(2 * rand() - 1), ph = 2 * Math.PI * rand(), fr = 0.45 + 0.5 * rand();
         eBlob.set(rand() * 0.4 - 0.2, rand() * Math.PI * 2, rand() * 0.4 - 0.2);
         mz.compose(
-          new THREE.Vector3(tx + P.r[0] * f * sc * Math.sin(th) * Math.cos(ph), ty + P.crown * sc + P.r[1] * f * sc * Math.cos(th), tz + P.r[2] * f * sc * Math.sin(th) * Math.sin(ph)),
-          qBlob.setFromEuler(eBlob), sz);
-        blobM.setMatrixAt(n, mz);
-        blobM.setColorAt(n, tc);
+          new THREE.Vector3(tx + P.r[0] * fr * sc * Math.sin(th) * Math.cos(ph), ty + P.crown * sc + P.r[1] * fr * sc * Math.cos(th), tz + P.r[2] * fr * sc * Math.sin(th) * Math.sin(ph)),
+          qBlob.setFromEuler(eBlob), new THREE.Vector3(sc, sc, sc));
+        leafM.setMatrixAt(n, mz);
+        leafM.setColorAt(n, new THREE.Color(tint[0], tint[1], tint[2]).multiply(pal[Math.floor(lv() * pal.length)]));
         n++;
       }
     });
-    trunkM.castShadow = true; scene.add(trunkM);
-    blobM.receiveShadow = true; scene.add(blobM);
+    woodM.forEach((m) => { m.instanceMatrix.needsUpdate = true; });
+    leafM.instanceMatrix.needsUpdate = true;
+    if (leafM.instanceColor) leafM.instanceColor.needsUpdate = true;
   }
 
   // the roof tanks
@@ -725,6 +720,9 @@ export function buildWorld(scene) {
     trees.push({ x, z, r: 0.9 });
   });
   stallBody.castShadow = true; stallTop.castShadow = true; scene.add(stallBody, stallTop);
+
+  // the grass on the lawns and parks, kept off the paths, trunks and buildings (grass.js); it grows in as the player moves
+  buildGrass(scene, { solids, trees });
 
   return { hospital: HOSPITAL, spawn: SPAWN, start: SOCIETY_START, signs: decor.signs.map((d) => [d[0], d[1]]) };
 }
@@ -798,4 +796,26 @@ export function pushOut(p, r, feetY) {
     p.z = Math.max(-EDGE, Math.min(EDGE, p.z));
   }
   return hit;
+}
+
+// A circle of radius r fits at (x, z) on the ground: pushOut would not move it (clear of every solid, tree and
+// the outline edge).
+function spotFree(x, z, r) {
+  const q = { x, z };
+  pushOut(q, r, groundY(x, z));
+  return Math.hypot(q.x - x, q.z - z) < 0.02;
+}
+
+// The nearest spot to (x, z) where a circle of radius r fits, searching outward in rings. Used by the map's
+// teleport. Returns {x, z}, or null if nothing fits within 200 m.
+export function freeSpot(x, z, r = 0.6) {
+  if (spotFree(x, z, r)) return { x, z };
+  for (let d = 1.5; d <= 200; d += 1.5) {
+    const n = Math.max(8, Math.round((2 * Math.PI * d) / 1.5));
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d;
+      if (spotFree(px, pz, r)) return { x: px, z: pz };
+    }
+  }
+  return null;
 }

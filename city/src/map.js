@@ -1,12 +1,14 @@
-// The full map: the whole city from above, north at the top. It opens with a double tap on the minimap.
+// The full map: the whole city from above, north at the top. It opens from the MAP button or a double tap on the minimap.
 // The ground, roads, trees, blocks and the society are drawn once into a picture, the first time the map opens.
 // Each time it is shown, that picture is panned and zoomed, and the police and friends are drawn live on top.
+// A tap (no drag) picks a spot; TELEPORT HERE sends the player there through onTeleport(x, z).
 import { solids, trees, WORLD } from './world.js';
 import { HOSPITAL, SOCIETY_RECT } from './layout.js';
 
 const K_MAX = 2;          // picture pixels per metre (the picture is at most 2048 pixels across)
 const ZOOM_MAX = 3.5;     // screen pixels per metre, most zoomed in
 const OPEN_ZOOM = 1.1;    // the zoom the map opens at, centred on the player
+const TAP_SLOP = 10;      // screen pixels a finger may wander and still count as a tap
 const C = {
   off: '#171c21', ground: '#20252b', edge: '#4a5560', society: '#26372c', road: '#3b3f45', avenue: '#f2d24a',
   tree: '#2f5a3a', low: '#6b737b', mid: '#7f8891', tall: '#98a2ab', hospital: '#f4f4f4',
@@ -62,11 +64,14 @@ function buildPicture() {
   return { canvas: c, X0, Z0, Wm, Hm };
 }
 
-export function makeFullMap(root, canvas) {
+export function makeFullMap(root, canvas, onTeleport = () => {}) {
   const ctx = canvas.getContext('2d');
   const view = { cx: 0, cz: 0, z: OPEN_ZOOM };   // the centre (world metres) and the zoom (screen pixels per metre)
   const touches = new Map();
+  const hint = root.querySelector('#fm-hint'), selBox = root.querySelector('#fm-sel');
   let base = null, open = false, W = 1, H = 1, dpr = 1, zMin = 0.2, me = null, pinch = 0;
+  let sel = null;     // the spot picked by a tap, in world metres: { x, z }
+  let tap = null;     // the finger that may still turn out to be a tap: { id, x, y, moved }
 
   function resize() {
     dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -93,10 +98,25 @@ export function makeFullMap(root, canvas) {
     return { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
   }
 
-  // drag to pan; two fingers (or the wheel) to zoom
+  // the bar under the top of the map: the hint, or the TELEPORT HERE and CANCEL buttons once a spot is picked
+  function showSel() {
+    hint.classList.toggle('hidden', !!sel);
+    selBox.classList.toggle('hidden', !sel);
+  }
+  function pick(p) {
+    sel = { x: view.cx + (p.x - W / 2) / view.z, z: view.cz + (p.y - H / 2) / view.z };
+    showSel();
+  }
+  function clearSel() { sel = null; showSel(); }
+  showSel();
+
+  // drag to pan; two fingers (or the wheel) to zoom; a tap picks a spot
   canvas.addEventListener('pointerdown', (e) => {
     try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* synthetic pointers */ }
-    touches.set(e.pointerId, local(e));
+    const p = local(e);
+    touches.set(e.pointerId, p);
+    if (touches.size === 1) tap = { id: e.pointerId, x: p.x, y: p.y, moved: false };
+    else if (tap) tap.moved = true;          // a second finger: this is a pinch, not a tap
     if (touches.size === 2) pinch = pair().d;
   });
   canvas.addEventListener('pointermove', (e) => {
@@ -104,6 +124,7 @@ export function makeFullMap(root, canvas) {
     if (!prev) return;
     const p = local(e);
     touches.set(e.pointerId, p);
+    if (tap && tap.id === e.pointerId && Math.hypot(p.x - tap.x, p.y - tap.y) > TAP_SLOP) tap.moved = true;
     if (touches.size === 1) {
       view.cx -= (p.x - prev.x) / view.z; view.cz -= (p.y - prev.y) / view.z;
       clampView();
@@ -113,12 +134,15 @@ export function makeFullMap(root, canvas) {
       pinch = q.d;
     }
   });
-  const release = (e) => {
+  const release = (e, ended) => {
+    const isTap = ended && tap && tap.id === e.pointerId && !tap.moved && touches.size === 1;
     touches.delete(e.pointerId);
     pinch = touches.size === 2 ? pair().d : 0;
+    if (touches.size === 0) tap = null;
+    if (isTap) pick(local(e));
   };
-  canvas.addEventListener('pointerup', release);
-  canvas.addEventListener('pointercancel', release);
+  canvas.addEventListener('pointerup', (e) => release(e, true));
+  canvas.addEventListener('pointercancel', (e) => release(e, false));
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
     const p = local(e);
@@ -132,12 +156,14 @@ export function makeFullMap(root, canvas) {
     view.z = Math.min(ZOOM_MAX, Math.max(zMin, OPEN_ZOOM));
     view.cx = P.x; view.cz = P.z;
     clampView();
+    clearSel();
     open = true;
     root.classList.remove('hidden');
   }
   function closeMap() {
     open = false;
-    touches.clear();
+    touches.clear(); tap = null;
+    clearSel();
     root.classList.add('hidden');
   }
 
@@ -148,6 +174,13 @@ export function makeFullMap(root, canvas) {
     if (!me) return;
     view.cx = me.x; view.cz = me.z;
     clampView();
+  });
+  root.querySelector('#fm-cancel').addEventListener('click', clearSel);
+  root.querySelector('#fm-tp').addEventListener('click', () => {
+    if (!sel) return;
+    const spot = sel;
+    closeMap();
+    onTeleport(spot.x, spot.z);
   });
   window.addEventListener('keydown', (e) => { if (open && e.code === 'Escape') closeMap(); });
   window.addEventListener('resize', () => { if (open) { resize(); clampView(); } });
@@ -163,7 +196,7 @@ export function makeFullMap(root, canvas) {
     g.lineWidth = 1.5; g.strokeStyle = '#05080b'; g.stroke();
   }
 
-  // one frame of the map: the picture, then the labels, the police, the friends and you
+  // one frame of the map: the picture, then the labels, the police, the friends, the picked spot and you
   function draw(P, cars, people) {
     if (!open || !base) return;
     const k = view.z;
@@ -184,6 +217,18 @@ export function makeFullMap(root, canvas) {
     for (const c of cars) if (c.kind === 'police') dot(ctx, sx(c.x), sy(c.z), 4.5, '#ff4d4d');
     for (const p of people) if (p.alive && p.friend) dot(ctx, sx(p.x), sy(p.z), 4, '#5aa0ff');
 
+    // the picked spot: a gold ring and crosshair, with the distance from you
+    if (sel) {
+      const mx = sx(sel.x), my = sy(sel.z);
+      ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(mx, my, 11, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(mx - 19, my); ctx.lineTo(mx - 7, my); ctx.moveTo(mx + 7, my); ctx.lineTo(mx + 19, my);
+      ctx.moveTo(mx, my - 19); ctx.lineTo(mx, my - 7); ctx.moveTo(mx, my + 7); ctx.lineTo(mx, my + 19);
+      ctx.stroke();
+      label(ctx, Math.round(Math.hypot(sel.x - P.x, sel.z - P.z)) + ' m', mx, my - 28, '#ffd166');
+    }
+
     // you: an arrow along the way the camera faces (north is the top of the map)
     const ax = sx(P.x), ay = sy(P.z);
     const fx = Math.sin(P.camYaw), fz = Math.cos(P.camYaw);
@@ -202,6 +247,6 @@ export function makeFullMap(root, canvas) {
     close: closeMap,
     isOpen: () => open,
     draw,
-    state: () => ({ open, cx: view.cx, cz: view.cz, z: view.z, zMin }),
+    state: () => ({ open, cx: view.cx, cz: view.cz, z: view.z, zMin, sel }),
   };
 }

@@ -82,3 +82,47 @@ export function buildContactShade(scene, solids) {
   mesh.renderOrder = 1;
   scene.add(mesh);
 }
+
+// ---- contact blobs: a soft dark ellipse on the ground under a person, a car, a tree or a lamp, where it meets the ground.
+// The objects that move carry their own (contactBlob, as a child); the ones that stay put share one instanced mesh.
+let BLOB_MAT = null, BLOB_GEO = null;
+function blobMaterial() {
+  if (BLOB_MAT) return BLOB_MAT;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grd.addColorStop(0, 'rgba(0,0,0,0.6)'); grd.addColorStop(0.55, 'rgba(0,0,0,0.42)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
+  BLOB_MAT = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  BLOB_GEO = new THREE.PlaneGeometry(1, 1);
+  BLOB_GEO.rotateX(-Math.PI / 2);                 // lies flat on the ground, facing up
+  return BLOB_MAT;
+}
+
+// a contact blob for an object that stands on the ground at its origin: sx by sz metres, as its child
+export function contactBlob(sx, sz) {
+  blobMaterial();
+  const m = new THREE.Mesh(BLOB_GEO, BLOB_MAT);
+  m.scale.set(sx, 1, sz);
+  m.position.y = 0.02;
+  m.renderOrder = 1;
+  return m;
+}
+
+// the same blobs for many fixed spots: items are [x, z, sx, sz], drawn as one instanced mesh
+export function buildBlobShadows(scene, items) {
+  if (!items.length) return;
+  blobMaterial();
+  const m = new THREE.InstancedMesh(BLOB_GEO, BLOB_MAT, items.length);
+  const q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), mat = new THREE.Matrix4();
+  items.forEach(([x, z, sx, sz], n) => {
+    p.set(x, groundY(x, z) + 0.05, z);
+    s.set(sx, 1, sz);
+    m.setMatrixAt(n, mat.compose(p, q, s));
+  });
+  m.instanceMatrix.needsUpdate = true;
+  m.renderOrder = 1;
+  scene.add(m);
+}

@@ -3,7 +3,9 @@
 // and the old streets) and the Prateek Grand City society keep their old positions. society.js builds the society.
 import * as THREE from 'three';
 import { buildLayout, groundY, HOSPITAL, SPAWN, SOCIETY_START, INSET } from './layout.js';
-import { buildRoadNetwork } from './roadnet.js';
+import { buildRoadNetwork, roadFootprints } from './roadnet.js';
+import { buildFlora } from './flora.js';
+import { buildBlobShadows } from './contact.js';
 import { buildGroundWear, buildStreetClutter, buildRooftopClutter } from './detail.js';
 import { makeArchMaterials, buildType } from './architecture.js';
 import { makeFacadeStyles, facadeBox, FLOOR, makeWalls } from './facade.js';
@@ -11,6 +13,8 @@ import { buildSociety } from './society.js';
 import { buildLampBeams } from './beams.js';
 import { buildPuddles } from './puddles.js';
 import { growWood } from './trees3d.js';
+import { meshGeometry } from './meshes/decode.js';
+import { swayMaterial } from './wind.js';
 import { groundMaps } from './terrain.js';
 import { makeTerrainMaterials } from './terrainmat.js';
 import { addGrassArea, buildGrass } from './grass.js';
@@ -135,7 +139,7 @@ export function buildWorld(scene) {
   const { ground, grass: grassMat } = makeTerrainMaterials(L);
   const road = new THREE.MeshStandardMaterial({ map: asphalt.map, normalMap: asphalt.normalMap, roughnessMap: asphalt.roughnessMap, roughness: 1 });
   const paint = new THREE.MeshBasicMaterial({ color: 0xf2d24a });
-  const bark = new THREE.MeshStandardMaterial({ color: 0x6b4a2b, roughness: 1 });
+  const bark = swayMaterial(new THREE.MeshStandardMaterial({ color: 0x6b4a2b, roughness: 1 }));
   const leaves = [0x2f7d3a, 0x3d8a3f, 0x2a6e34].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9, flatShading: true }));
   const white = new THREE.MeshStandardMaterial({ color: 0xf4f4f4, roughness: 0.7 });
   const redMat = new THREE.MeshStandardMaterial({ color: 0xd32f2f, roughness: 0.6 });
@@ -617,11 +621,12 @@ export function buildWorld(scene) {
     scene.add(inst);
   }
 
-  // trees: a trunk, and a crown made of many separate leaves (a cut-out picture of a leaf, each turned at random)
+  // trees: a trunk, and a crown of smooth lumps (Blender shapes canopyA/B, from city/tools/make_meshes.py). Each kind has
+  // fewer, larger lumps than the old icosahedrons: blobs x lump^3 keeps the crown's volume about the same as before.
   const TREE_KIND = {
-    neem: { trunk: 3.6, crown: 7.4, r: [4.2, 3.3, 4.2], blobs: 26, w: 3.6, h: 3.6, palette: ['#2f7d3a', '#3d8a3f', '#2a6e34', '#4a9a3e', '#5aa84a'] },
-    cone: { trunk: 1.8, crown: 5.8, r: [1.6, 4.0, 1.6], blobs: 18, w: 2.0, h: 3.4, palette: ['#245c2e', '#1f5227', '#2b6a36', '#1a4a24'] },
-    umbrella: { trunk: 3.0, crown: 6.6, r: [5.0, 1.6, 5.0], blobs: 28, w: 3.4, h: 3.4, palette: ['#2f7d3a', '#3d8a3f', '#4a9a3e'], flowers: ['#d9542b', '#e8762d', '#c0392b', '#f0a040'] },
+    neem: { trunk: 3.6, crown: 7.4, r: [4.2, 3.3, 4.2], blobs: 5, lump: 1.73, girth: 1.5, w: 3.6, h: 3.6, palette: ['#2f7d3a', '#3d8a3f', '#2a6e34', '#4a9a3e', '#5aa84a'] },
+    cone: { trunk: 1.8, crown: 5.8, r: [1.6, 4.0, 1.6], blobs: 4, lump: 1.65, girth: 1.2, w: 2.0, h: 3.4, palette: ['#245c2e', '#1f5227', '#2b6a36', '#1a4a24'] },
+    umbrella: { trunk: 3.0, crown: 6.6, r: [5.0, 1.6, 5.0], blobs: 5, lump: 1.78, girth: 1.4, w: 3.4, h: 3.4, palette: ['#2f7d3a', '#3d8a3f', '#4a9a3e'], flowers: ['#d9542b', '#e8762d', '#c0392b', '#f0a040'] },
   };
   // tree variety: each tree gets its own size, leaf tint and wood frame, from random sources of its own. The wood is
   // grown from one of three seeds (trees3d.js); the leaves are 3D faceted clumps in the crown, placed with rand() as before.
@@ -631,7 +636,7 @@ export function buildWorld(scene) {
   const SEED = { neem: 11, cone: 22, umbrella: 33 };
   const FRAMES = 3;                          // how many different wood frames each kind of tree has
   const lv = rng(9911);                      // the leaf colours' own random source
-  const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: 0.8 });
+  const leafMat = swayMaterial(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 }), { leaf: true });
   for (const kind of ['neem', 'cone', 'umbrella']) {
     const P = TREE_KIND[kind], list = TREE[kind];
     if (!list.length) continue;
@@ -642,35 +647,51 @@ export function buildWorld(scene) {
     info.forEach((T) => { counts[T.f]++; });
     const woodM = [];
     for (let f = 0; f < FRAMES; f++) {
-      const m = new THREE.InstancedMesh(growWood(SEED[kind] * 10 + f, P.crown * 0.7), bark, Math.max(1, counts[f]));
+      const m = new THREE.InstancedMesh(growWood(SEED[kind] * 10 + f, P.crown * 0.7, 3, P.girth), bark, Math.max(1, counts[f]));
       m.count = counts[f];
       m.castShadow = true;
       scene.add(m);
       woodM.push(m);
     }
-    const leafM = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(P.w * 0.5, 0), leafMat, list.length * P.blobs);
-    leafM.castShadow = true; leafM.receiveShadow = true;
-    scene.add(leafM);
+    // the crowns: two Blender shapes, canopyA and canopyB, each its own instanced mesh; a blob picks one at random. Each
+    // blob also stores its tree's base, so the wind (wind.js) can bend the crown from the ground up.
+    const nLump = list.length * P.blobs;
+    const crowns = [0, 1].map((v) => {
+      const geo = meshGeometry(v ? 'canopyB' : 'canopyA');
+      const base = new Float32Array(nLump * 3);
+      geo.setAttribute('aBase', new THREE.InstancedBufferAttribute(base, 3));
+      const m = new THREE.InstancedMesh(geo, leafMat, nLump);
+      m.count = 0;
+      m.castShadow = true; m.receiveShadow = true;
+      scene.add(m);
+      return { m, base, n: 0 };
+    });
     const fill = new Array(FRAMES).fill(0);
-    let n = 0;
     list.forEach(([tx, tz], t) => {
       const ty = groundY(tx, tz), { sc, tint, f } = info[t];
       mz.compose(new THREE.Vector3(tx, ty, tz), new THREE.Quaternion(), new THREE.Vector3(sc, sc, sc));
       woodM[f].setMatrixAt(fill[f]++, mz);
+      const bs = P.w * 0.5 * P.lump * sc;      // the lump's radius (the canopy shapes are about 1 unit across)
       for (let k = 0; k < P.blobs; k++) {
         const th = Math.acos(2 * rand() - 1), ph = 2 * Math.PI * rand(), fr = 0.45 + 0.5 * rand();
         eBlob.set(rand() * 0.4 - 0.2, rand() * Math.PI * 2, rand() * 0.4 - 0.2);
+        const c = crowns[rand() < 0.5 ? 0 : 1];
         mz.compose(
           new THREE.Vector3(tx + P.r[0] * fr * sc * Math.sin(th) * Math.cos(ph), ty + P.crown * sc + P.r[1] * fr * sc * Math.cos(th), tz + P.r[2] * fr * sc * Math.sin(th) * Math.sin(ph)),
-          qBlob.setFromEuler(eBlob), new THREE.Vector3(sc, sc, sc));
-        leafM.setMatrixAt(n, mz);
-        leafM.setColorAt(n, new THREE.Color(tint[0], tint[1], tint[2]).multiply(pal[Math.floor(lv() * pal.length)]));
-        n++;
+          qBlob.setFromEuler(eBlob), new THREE.Vector3(bs, bs, bs));
+        c.m.setMatrixAt(c.n, mz);
+        c.m.setColorAt(c.n, new THREE.Color(tint[0], tint[1], tint[2]).multiply(pal[Math.floor(lv() * pal.length)]));
+        c.base[c.n * 3] = tx; c.base[c.n * 3 + 1] = ty; c.base[c.n * 3 + 2] = tz;
+        c.n++;
       }
     });
     woodM.forEach((m) => { m.instanceMatrix.needsUpdate = true; });
-    leafM.instanceMatrix.needsUpdate = true;
-    if (leafM.instanceColor) leafM.instanceColor.needsUpdate = true;
+    for (const c of crowns) {
+      c.m.count = c.n;
+      c.m.instanceMatrix.needsUpdate = true;
+      if (c.m.instanceColor) c.m.instanceColor.needsUpdate = true;
+      c.m.geometry.attributes.aBase.needsUpdate = true;
+    }
   }
 
   // the roof tanks
@@ -722,7 +743,12 @@ export function buildWorld(scene) {
   stallBody.castShadow = true; stallTop.castShadow = true; scene.add(stallBody, stallTop);
 
   // the grass on the lawns and parks, kept off the paths, trunks and buildings (grass.js); it grows in as the player moves
-  buildGrass(scene, { solids, trees });
+  buildGrass(scene, { solids, trees, roads: roadFootprints(L) });   // the roads and kerbs are kept clear of grass
+  buildFlora(scene, { solids, trees });                              // rocks, bushes and hedges (flora.js)
+  buildBlobShadows(scene, [   // the shade under trees, lamps and chai stalls (contact.js)
+    ...trees.map((t) => [t.x, t.z, 1 + 3 * t.r, 1 + 3 * t.r]),
+    ...decor.stalls.map(([x, z]) => [x, z, 3.4, 3.8]),
+  ]);
 
   return { hospital: HOSPITAL, spawn: SPAWN, start: SOCIETY_START, signs: decor.signs.map((d) => [d[0], d[1]]) };
 }

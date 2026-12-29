@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { pushOut, solids, rng, WORLD, LIGHT } from './world.js';
 import { groundY } from './layout.js';
+import { contactBlob } from './contact.js';
 import { paintGrain, paintNormal, paintRough, glassSheen, rimSpokes, rimMetal, treadNormal, lensGlow, applyPbr } from './surfaces.js';
 
 const MAX_SPEED = 26, MAX_REVERSE = 8;
@@ -144,6 +145,7 @@ export function makeCarMesh(colour, police) {
     g.userData.lights = [red, blue];
   }
   applyPbr(g);   // the trim, bumpers and any other part without channels of its own (surfaces.js)
+  g.add(contactBlob(4.6, 2.5));   // the soft shade under the car, a little longer and wider than its body (contact.js)
   return g;
 }
 

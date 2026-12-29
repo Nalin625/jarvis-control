@@ -438,9 +438,18 @@ function makeBlendMaterial({ albedoTex, normalTex }, splatTex, key) {
 
 // The terrain materials. The ground takes its weights from the city outline and the slopes (L). The lawns are grass only
 // (a one-texel weight map, all red), so they match the grass on the ground exactly.
+let WEIGHTS = null;
 export function makeTerrainMaterials(L) {
   const atlases = buildAtlases();
-  const ground = makeBlendMaterial(atlases, weightTexture(buildSplat(L), SPLAT, SPLAT), 'ground-blend-v1');
+  const splat = buildSplat(L);
+  WEIGHTS = splat;
+  const ground = makeBlendMaterial(atlases, weightTexture(splat, SPLAT, SPLAT), 'ground-blend-v1');
   const grass = makeBlendMaterial(atlases, weightTexture(new Uint8Array([255, 0, 0, 0]), 1, 1), 'lawn-grass-v1');
   return { ground, grass };
+}
+
+// the ground's weights as they are painted (RGBA per texel: grass, soil, gravel, concrete), over the terrain plane of
+// `size` metres. grass.js reads these to decide where blades grow.
+export function groundWeights() {
+  return WEIGHTS ? { data: WEIGHTS, n: SPLAT, size: SIZE } : null;
 }

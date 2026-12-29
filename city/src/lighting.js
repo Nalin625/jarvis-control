@@ -33,6 +33,7 @@ export function createLighting(scene, renderer, sky, LIGHT) {
   sun.castShadow = true;
   sun.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
   Object.assign(sun.shadow.camera, { left: -SHADOW_HALF, right: SHADOW_HALF, top: SHADOW_HALF, bottom: -SHADOW_HALF, near: 1, far: 320 });
+  sun.shadow.camera.layers.enable(1);   // the grass shadow casters are on layer 1 (grass.js): only the shadow pass draws them
   sun.shadow.bias = -0.0005;
   sun.shadow.normalBias = 0.03;
   scene.add(sun, sun.target);

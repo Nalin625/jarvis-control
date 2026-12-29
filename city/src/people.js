@@ -5,6 +5,8 @@ import { pushOut, rng, WORLD, EDGE } from './world.js';
 import { groundY } from './layout.js';
 import { blocked } from './vehicles.js';
 import { fabric, fabricNormal, applyPbr } from './surfaces.js';
+import { sharedGeometry } from './meshes/decode.js';
+import { contactBlob } from './contact.js';
 
 const SIDEWALK_GAP = 2;              // a walker's line is this far beyond the road's edge
 const CIVILIANS = 20;
@@ -173,13 +175,13 @@ export function makeHuman(look, photo = null) {
   const hipL = new THREE.Group(), hipR = new THREE.Group();
   hipL.position.set(-hipX, 0.92, 0); hipR.position.set(hipX, 0.92, 0);
   g.add(hipL, hipR);
+  // the legs and shoes are Blender shapes from the hip pivot down (meshes/generated.js); the thigh's width follows b.thigh
+  const legK = b.thigh / 0.072;
   if (look.dress !== 'gown') {
     const legs = look.dress === 'mini' ? skin : pants;
-    cap(b.thigh, 0.6, legs, 0, -0.42, 0, hipL);
-    cap(b.thigh, 0.6, legs, 0, -0.42, 0, hipR);
+    for (const hip of [hipL, hipR]) mesh(sharedGeometry('leg'), legs, hip, 0, 0, 0).scale.set(legK, 1, legK);
   }
-  ell(0.075, shoe, 0, -0.87, 0.04, 0.9, 0.6, 1.7, hipL);
-  ell(0.075, shoe, 0, -0.87, 0.04, 0.9, 0.6, 1.7, hipR);
+  for (const hip of [hipL, hipR]) mesh(sharedGeometry('shoe'), shoe, hip, 0, 0, 0);
 
   // trunk: one smooth lathe with a waist, squashed front to back, so it is not round
   if (!look.dress) ell(b.hip * 1.02, pants, 0, 0.9, 0, 1, 0.75, b.depth * 0.9);   // trousers cover the hip joints
@@ -247,19 +249,24 @@ export function makeHuman(look, photo = null) {
   const shL = new THREE.Group(), shR = new THREE.Group();
   shL.position.set(-armX, 1.42, 0); shR.position.set(armX, 1.42, 0);
   g.add(shL, shR);
+  // long sleeves and hands are Blender shapes from the shoulder pivot down, the width following b.arm; short sleeves keep
+  // their capsules (and the shoulder ball that goes with them)
+  const armK = b.arm / 0.046;
   for (const sh of [shL, shR]) {
-    ell(b.arm + 0.012, sleeve, 0, 0, 0, 1, 1, 1, sh);
     if (look.sleeve === 'short') {
+      ell(b.arm + 0.012, sleeve, 0, 0, 0, 1, 1, 1, sh);
       cap(b.arm + 0.012, 0.12, sleeve, 0, -0.1, 0, sh);
       cap(b.arm, 0.3, skin, 0, -0.31, 0, sh);
+      ell(b.arm + 0.004, skin, 0, -0.52, 0.01, 0.85, 1.1, 0.7, sh);   // hand
     } else {
-      cap(b.arm + 0.008, 0.42, sleeve, 0, -0.27, 0, sh);
+      mesh(sharedGeometry('sleeve'), sleeve, sh, 0, 0, 0).scale.set(armK, 1, armK);
+      mesh(sharedGeometry('hand'), skin, sh, 0, 0, 0).scale.set(armK, 1, armK);
     }
-    ell(b.arm + 0.004, skin, 0, -0.52, 0.01, 0.85, 1.1, 0.7, sh);   // hand
   }
 
   g.userData = { legL: hipL, legR: hipR, armL: shL, armR: shR, head: headG };
   applyPbr(g);   // the skin, hair and any parts without their own channels (surfaces.js)
+  g.add(contactBlob(0.8, 0.6));   // the soft shade under the feet, where the figure meets the ground (contact.js)
   return g;
 }
 

@@ -12,13 +12,14 @@ function seeded(seed) {
   return () => (s = (s * 16807) % 2147483647) / 2147483647;
 }
 
-// grows the wood of one tree: a trunk of length `trunk`, then branches down `depth` levels
-export function growWood(seed, trunk, depth = 3) {
+// grows the wood of one tree: a trunk of length `trunk`, then branches down `depth` levels. girth scales the trunk's
+// thickness (1 is the thin old trunk; the kinds in world.js use a thicker one)
+export function growWood(seed, trunk, depth = 3, girth = 1) {
   const r = seeded(seed);
   const parts = [];
   // one branch: a tube from `base` along `dir`, tapering from radius r0 at its base to r1 at its tip
   const grow = (base, dir, len, r0, r1, level) => {
-    const geo = new THREE.CylinderGeometry(r1, r0, len, 6, 1, true);   // open at both ends: bark, no caps
+    const geo = new THREE.CylinderGeometry(r1, r0, len, 10, 1, true);  // open at both ends: bark, no caps
     geo.translate(0, len / 2, 0);
     geo.applyMatrix4(new THREE.Matrix4().compose(base, new THREE.Quaternion().setFromUnitVectors(UP, dir), new THREE.Vector3(1, 1, 1)));
     parts.push(geo.toNonIndexed());
@@ -37,6 +38,6 @@ export function growWood(seed, trunk, depth = 3) {
       grow(p, cd, len * (0.6 + 0.2 * r()), cr0, cr0 * 0.55, level - 1);
     }
   };
-  grow(new THREE.Vector3(0, 0, 0), UP, trunk, 0.3, 0.22, depth);
+  grow(new THREE.Vector3(0, 0, 0), UP, trunk, 0.3 * girth, 0.22 * girth, depth);
   return mergeGeometries(parts);
 }

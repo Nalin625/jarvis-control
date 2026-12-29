@@ -120,7 +120,7 @@ function nearestOn(pts, cum, q) {
 }
 
 // ---------- ground height ----------
-// Gentle hills, at most about 3 m. Flat on the centre and the society, and blending in over the 20 m beyond them,
+// Hills, at most about 7 m. Flat on the centre and the society, and blending in over the 20 m beyond them,
 // so their footings and the start point stay at ground level.
 function pinnedDistance(x, z) {
   const d = (r) => Math.hypot(Math.max(r.x0 - x, 0, x - r.x1), Math.max(r.z0 - z, 0, z - r.z1));
@@ -153,12 +153,14 @@ function groundDetail(x, z) {
   const out = -edge;   // roughly how far beyond the outline this point lies
   if (out <= 18) return 0;
   const t = Math.min(1, (out - 18) / 22), m = t * t * (3 - 2 * t);
-  return m * relief(x, z);
+  return m * relief(x, z) * RELIEF;
 }
+// the broad hills are twice the height they were (about 7 m at the top); the relief beyond the ring road is 1.8 times
+const HILL = 2.0, RELIEF = 1.8;
 export function groundY(x, z) {
   const t = Math.max(0, Math.min(1, (pinnedDistance(x, z) - 20) / 60));
   const w = t * t * (3 - 2 * t);
-  const h = w <= 0 ? 0 : (1.6 * Math.sin(x * 0.0062 + 0.7) * Math.cos(z * 0.0049 + 1.9)
+  const h = w <= 0 ? 0 : HILL * (1.6 * Math.sin(x * 0.0062 + 0.7) * Math.cos(z * 0.0049 + 1.9)
     + 1.1 * Math.sin((x + z) * 0.0093 + 2.3) + 0.7 * Math.cos((x - 1.3 * z) * 0.0117 + 0.4)) * w;
   return h + groundDetail(x, z);
 }

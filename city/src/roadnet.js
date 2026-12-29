@@ -185,3 +185,27 @@ export function buildRoadNetwork(scene, L, M) {
 
   return { lampSpots, treeSpots };
 }
+
+// The ground the roads take, for the grass to keep off (grass.js): each piece's asphalt and kerbs as a long outline, and a
+// disc at each junction. The same widths as the road surfaces above.
+export function roadFootprints(L) {
+  const polys = [];
+  for (const pc of L.pieces) {
+    const hw = pc.w / 2 + KERB_W + 0.3;
+    const n = Math.max(2, Math.ceil(pc.len / 2));
+    const left = [], right = [];
+    for (let i = 0; i <= n; i++) {
+      const p = L.pointOn(pc, (i / n) * pc.len);
+      left.push([p.x - p.tz * hw, p.z + p.tx * hw]);
+      right.push([p.x + p.tz * hw, p.z - p.tx * hw]);
+    }
+    polys.push(left.concat(right.reverse()));
+  }
+  for (const node of L.nodes) {
+    if (node.out.length < 2) continue;
+    const r = 9, pts = [];
+    for (let k = 0; k < 12; k++) pts.push([node.x + r * Math.cos((k / 12) * Math.PI * 2), node.z + r * Math.sin((k / 12) * Math.PI * 2)]);
+    polys.push(pts);
+  }
+  return polys;
+}

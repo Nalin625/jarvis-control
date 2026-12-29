@@ -423,7 +423,7 @@ function frame(now) {
   if (running && !fullMap.isOpen()) step(dt);   // the world waits while the full map is open
   else takeLook();                       // drop look drags made on the menu or the map
   placeCamera();
-  updateGrass(camera.position, now / 1000);   // the wind's clock, and the grass grown or freed around the camera (grass.js)
+  updateGrass(camera.position, now / 1000, { x: P.x, z: P.z, dt: raw });   // the wind's clock, the blades the player bends, the grass grown around the camera (grass.js)
   updateWater(camera);                   // the water near the camera refracts; the rest uses the simpler material (water.js)
   drawCarParts(cars);                    // the shared car parts follow every car this frame
   if (LIGHT.lampBeams) LIGHT.lampBeams.draw(camera);   // the lamps' halos turn to face the camera (beams.js)
@@ -490,7 +490,7 @@ window.city = {
     };
   },
   debug: {
-    P, cam, cars, people, trees, renderer, lighting: L,
+    P, cam, cars, people, trees, renderer, lighting: L, groundY,
     setHour(h) { L.setHour(h); },
     signs: world.signs,
     setStars(n) { stars = n; lastCrime = T; },

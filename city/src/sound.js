@@ -65,6 +65,25 @@ function burst(cutoff, secs, vol) {
   src.stop(t + secs + 0.02);
 }
 
+// the tyres squealing: a looping band of noise whose loudness follows how hard the tyres are sliding (0..1)
+let squealNodes = null;
+export function squeal(amount) {
+  const c = audio();
+  if (!c) return;
+  if (!squealNodes) {
+    const src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    src.buffer = noise; src.loop = true;
+    f.type = 'bandpass'; f.frequency.value = 2300; f.Q.value = 6;
+    g.gain.value = 0;
+    src.connect(f); f.connect(g); g.connect(out);
+    src.start();
+    squealNodes = { f, g };
+  }
+  const t = c.currentTime;
+  squealNodes.f.frequency.setTargetAtTime(2100 + 500 * Math.min(1, amount), t, 0.08);
+  squealNodes.g.gain.setTargetAtTime(Math.min(0.09, amount * 0.09), t, 0.06);
+}
+
 // ---- the one-off sounds -------------------------------------------------------------------------
 export function shot(vol = 1) {
   burst(2200, 0.12, 0.5 * vol);
@@ -111,7 +130,7 @@ export function siren(on) {
 }
 
 // the car engine: a low hum that rises with speed while you are driving
-export function engine(speed, on) {
+export function engine(speed, on, rpm = 0) {
   const c = audio();
   if (!c) return;
   if (on && !engineNodes) {
@@ -125,7 +144,9 @@ export function engine(speed, on) {
   }
   if (!engineNodes) return;
   const t = c.currentTime;
-  engineNodes.o.frequency.setTargetAtTime(38 + Math.min(40, speed) * 2.2, t, 0.1);
+  // the pitch follows the rev counter when there is one (driving.js), and the speed otherwise
+  const hz = rpm > 0 ? 35 + rpm / 90 : 38 + Math.min(48, speed) * 2.2;
+  engineNodes.o.frequency.setTargetAtTime(hz, t, 0.1);
   engineNodes.g.gain.setTargetAtTime(on ? 0.035 + Math.min(0.03, speed * 0.002) : 0, t, 0.1);
 }
 

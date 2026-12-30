@@ -183,6 +183,7 @@ export function makeHuman(look, photo, scene, scale = [1, 1, 1]) {
   const mixer = new THREE.AnimationMixer(group);
   const actions = {};
   let current = null, currentName = null;
+  let shadowsOn = true;
   return {
     group, body, hair, mixer,
     // walking at `speed` metres a second (0 standing still): the right motion, played at the right pace
@@ -200,5 +201,7 @@ export function makeHuman(look, photo, scene, scale = [1, 1, 1]) {
     },
     update(dt) { mixer.update(dt); },
     setVisible(v) { group.visible = v; body.visible = v; hair.visible = v; },
+    // a person far from the player casts no shadow: it is too small to see, and each part costs a draw (people.js)
+    setShadows(on) { if (shadowsOn === on) return; shadowsOn = on; group.traverse((o) => { if (o.isMesh) o.castShadow = on; }); },
   };
 }

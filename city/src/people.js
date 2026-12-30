@@ -6,6 +6,9 @@ import { groundY } from './layout.js';
 import { blocked } from './vehicles.js';
 import { makeHuman } from './humans.js';
 
+// people farther than this from the player cast no shadow (their shadows are too small to see)
+const PERSON_SHADOW = 25;
+
 export { makeHuman };
 
 const SIDEWALK_GAP = 2;              // a walker's line is this far beyond the road's edge
@@ -124,6 +127,7 @@ export function createPeople(scene, faces, names) {
     // one frame: walking, fleeing, fallen bodies and respawns
     update(dt, px, pz) {
       for (const p of list) {
+        p.human.setShadows(Math.hypot(p.x - px, p.z - pz) < PERSON_SHADOW);
         if (!p.alive) {
           p.fall = Math.min(1, p.fall + dt * 2.5);
           p.root.rotation.x = -Math.PI / 2 * p.fall;

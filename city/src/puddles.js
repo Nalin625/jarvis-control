@@ -83,12 +83,15 @@ export function buildPuddles(scene, spots) {
   refl.visible = false;
   scene.add(refl);
 
-  // redraw the reflection every other frame: the mirror draws the whole scene, so this halves its cost
-  let tick = 0;
+  // redraw the reflection at most 15 times a second: the mirror draws the whole scene, and a faster refresh of what
+  // it shows (cars and lights passing in the puddles) cannot be seen
+  // (and never more often than every other frame, as before, so a slow game does not redraw it more)
+  let tick = 0, last = -1e9;
   const redraw = refl.onBeforeRender;
   refl.onBeforeRender = function (renderer, s, camera) {
     refl.material.uniforms.time.value = WATER_TIME.value;   // the ripples move every frame
-    if ((tick++ & 1) === 0) redraw.call(this, renderer, s, camera);
+    const now = performance.now();
+    if ((tick++ & 1) === 0 && now - last >= 1000 / 15) { last = now; redraw.call(this, renderer, s, camera); }
   };
 
   return {

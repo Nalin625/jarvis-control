@@ -7,6 +7,7 @@ import { pushOut, solids, rng, WORLD, LIGHT } from './world.js';
 import { groundY } from './layout.js';
 import { contactBlob } from './contact.js';
 import { paintGrain, paintNormal, paintRough, glassSheen, rimSpokes, rimMetal, treadNormal, lensGlow, applyPbr } from './surfaces.js';
+import { SUPERCARS, supercarGeometry } from './supercars.js';
 
 const MAX_SPEED = 26, MAX_REVERSE = 8;
 const BODY = 1.8;            // collision radius of a car, in metres
@@ -74,8 +75,8 @@ function carGeometry() {
 const CAR_CAP = 64;                       // most cars drawn at once (the game has about 30); later cars get no shared parts
 const WHEELS = [[-0.95, 0.4, -1.3], [0.95, 0.4, -1.3], [-0.95, 0.4, 1.3], [0.95, 0.4, 1.3]];
 const SHARED = [
-  { geo: 'tyre', mat: tyre, at: WHEELS, scale: [1, 1, 1] },
-  { geo: 'rim', mat: rim, at: WHEELS, scale: [1, 1, 1] },
+  { geo: 'tyre', mat: tyre, at: WHEELS, scale: [1, 1, 1], wheel: true },
+  { geo: 'rim', mat: rim, at: WHEELS, scale: [1, 1, 1], wheel: true },
   { geo: 'bumper', mat: trim, at: [[0, 0.36, 2.12], [0, 0.36, -2.12]], scale: [1, 1, 1] },              // rounded rubber bumpers
   { geo: 'dome', mat: trim, at: [[-0.98, 1.02, 0.5], [0.98, 1.02, 0.5]], scale: [0.6, 0.8, 1.3] },       // side mirrors
   { geo: 'dome', mat: lamp, at: [[-0.62, 0.7, 2.1], [0.62, 0.7, 2.1]], scale: [2.0, 0.6, 0.45] },        // headlights
@@ -96,31 +97,64 @@ function ensureCarParts(scene) {
     scene.add(mesh);
     const local = p.at.map(([x, y, z]) => new THREE.Matrix4().compose(
       new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(...p.scale)));
-    return { mesh, local };
+    return { mesh, local, wheel: !!p.wheel };
   });
 }
 
 const _carM = new THREE.Matrix4(), _partM = new THREE.Matrix4();
+// a wheel's matrix at its place on the car: turned by `steer` (about its vertical axis) and rolled by `spin` (about its axle)
+const _wEul = new THREE.Euler(), _wQ = new THREE.Quaternion(), _wP = new THREE.Vector3(), _wS = new THREE.Vector3(1, 1, 1);
+const _wL = new THREE.Matrix4();
+function wheelLocal(at, steer, spin) {
+  _wEul.set(spin, steer, 0, 'YXZ'); _wQ.setFromEuler(_wEul); _wP.set(at[0], at[1], at[2]);
+  return _wL.compose(_wP, _wQ, _wS);
+}
+
 // called every frame with the car list: places each car's shared parts from that car's own transform
 export function drawCarParts(list) {
   if (!shared) return;
-  const n = Math.min(list.length, CAR_CAP);
-  for (let i = 0; i < n; i++) {
-    const c = list[i];
+  let n = 0;
+  for (const c of list) {
+    if (c.own) continue;                // supercars carry their own parts, in their own mesh
+    if (n >= CAR_CAP) break;
     c.g.updateMatrix();
     _carM.copy(c.g.matrix);
     for (const p of shared) {
       const k = p.local.length;
       for (let j = 0; j < k; j++) {
-        _partM.multiplyMatrices(_carM, p.local[j]);
-        p.mesh.setMatrixAt(i * k + j, _partM);
+        if (p.wheel && c.kind === 'player' && c.ride) {
+          // the player's wheels: the front pair turns with the steering, and all four spin with the road
+          _partM.multiplyMatrices(_carM, wheelLocal(WHEELS[j], j >= 2 ? -c.ride.steer * 0.45 : 0, c.ride.spin));
+        } else {
+          _partM.multiplyMatrices(_carM, p.local[j]);
+        }
+        p.mesh.setMatrixAt(n * k + j, _partM);
       }
     }
+    n++;
   }
   for (const p of shared) {
     p.mesh.count = n * p.local.length;
     p.mesh.instanceMatrix.needsUpdate = true;
   }
+}
+
+// ---- supercars: long, low, glossy and quick ----------------------------------------------------------
+// Their paint is a deeper candy coat than the ordinary cars'. The glass, tyres, rims, trim and lights are the same
+// materials the ordinary cars use, so the shared lighting and reflections apply to them too.
+const superPaint = (c) => new THREE.MeshPhysicalMaterial({ color: c, map: paintGrain(), normalMap: paintNormal(),
+  normalScale: new THREE.Vector2(0.2, 0.2), roughnessMap: paintRough(), roughness: 0.22, metalness: 0.3,
+  clearcoat: 1, clearcoatRoughness: 0.04 });
+export const SUPER_COLOURS = [0xd7261e, 0xff7a00, 0xf2c200, 0x0f4c9c, 0x0d0d10, 0xf4f4f1, 0x0e8a5a, 0x6a1b9a, 0x00a8c6, 0x9aa3ad];
+
+function makeSupercarMesh(design, colour) {
+  const g = new THREE.Group();
+  // the material order matches the groups in supercars.js: paint, glass, tyre, rim, trim, lamp, tail light
+  const mesh = new THREE.Mesh(supercarGeometry(design), [superPaint(colour), glass, tyre, rim, trim, lamp, tail]);
+  mesh.castShadow = true; mesh.receiveShadow = true;
+  g.add(mesh);
+  g.add(contactBlob(4.8, 2.6));
+  return g;
 }
 
 export function makeCarMesh(colour, police) {
@@ -149,14 +183,15 @@ export function makeCarMesh(colour, police) {
   return g;
 }
 
-// kind: 'player' | 'parked' | 'traffic' | 'police'
-export function makeCar(scene, kind, x, z, h, colour) {
+// kind: 'player' | 'parked' | 'traffic' | 'police'. A design (from supercars.js) makes a supercar instead of an ordinary car.
+export function makeCar(scene, kind, x, z, h, colour, design = null) {
   const police = kind === 'police';
   ensureCarParts(scene);
-  const g = makeCarMesh(police ? 0x1c2833 : colour, police);
+  const g = design ? makeSupercarMesh(design, colour) : makeCarMesh(police ? 0x1c2833 : colour, police);
   scene.add(g);
   const car = { g, kind, x, z, h, v: 0, hp: 100, colour, fireCd: 0, stuck: 0, unstick: 0, lane: 0, flicker: 0,
-    p: null, s: 0, dir: 1, cruise: 9, off: false };
+    p: null, s: 0, dir: 1, cruise: design ? design.cruise : 9, off: false,
+    own: !!design, name: design ? design.name : null, top: design ? design.top : undefined, acc: design ? design.acc : undefined };
   sync(car);
   return car;
 }
@@ -168,7 +203,8 @@ export function sync(c) {
 
 // Player driving: throttle -1..1, steer -1 (left) .. 1 (right), handbrake.
 export function drive(c, dt, throttle, steer, handbrake) {
-  if (throttle > 0) c.v += throttle * 12 * (1 - Math.max(c.v, 0) / MAX_SPEED) * dt;
+  const top = c.top ?? MAX_SPEED, acc = c.acc ?? 12;   // a supercar has a higher top speed and pulls harder
+  if (throttle > 0) c.v += throttle * acc * (1 - Math.max(c.v, 0) / top) * dt;
   else if (throttle < 0) {
     if (c.v > 0.5) c.v -= 16 * -throttle * dt;
     else c.v = Math.max(-MAX_REVERSE, c.v - 6 * -throttle * dt);
@@ -176,9 +212,9 @@ export function drive(c, dt, throttle, steer, handbrake) {
     c.v -= Math.sign(c.v) * Math.min(Math.abs(c.v), 3 * dt);   // coasting slows down a little
   }
   if (handbrake) c.v -= Math.sign(c.v) * Math.min(Math.abs(c.v), 14 * dt);
-  c.v = Math.max(-MAX_REVERSE, Math.min(MAX_SPEED, c.v));
+  c.v = Math.max(-MAX_REVERSE, Math.min(top, c.v));
   // steering: grip builds up with speed, and gets lighter at top speed; reverse steers the other way
-  const grip = Math.min(1, Math.abs(c.v) / 7) * (1 - 0.4 * Math.min(1, Math.abs(c.v) / MAX_SPEED));
+  const grip = Math.min(1, Math.abs(c.v) / 7) * (1 - 0.4 * Math.min(1, Math.abs(c.v) / top));
   const dir = c.v < 0 ? -1 : 1;
   c.h -= steer * 2.4 * grip * dir * (handbrake ? 1.5 : 1) * dt;
   c.x += Math.sin(c.h) * c.v * dt;
@@ -361,5 +397,34 @@ export function spawnParked(scene, n, list, rand) {
     const c = makeCar(scene, 'parked', x, z, Math.atan2(q.tx, q.tz) + (rand() < 0.5 ? 0 : Math.PI), COLOURS[Math.floor(rand() * COLOURS.length)]);
     list.push(c);
     i++;
+  }
+}
+
+// Supercars: some are parked on the kerbs (steal one and it is much quicker than an ordinary car), and some drive the
+// roads as fast traffic. Each is one of the designs in supercars.js, in a random candy colour.
+export function spawnSupercars(scene, nParked, nTraffic, list, px, pz, rand) {
+  const L = WORLD.L;
+  const pick = (a) => a[Math.floor(rand() * a.length)];
+  let parked = 0, moving = 0;
+  for (let tries = 0; (parked < nParked || moving < nTraffic) && tries < 3000; tries++) {
+    const pc = L.pieces[Math.floor(rand() * L.pieces.length)];
+    if (pc.len < 30) continue;
+    const s = 12 + rand() * (pc.len - 24);
+    const q = L.pointOn(pc, s);
+    const design = pick(SUPERCARS), colour = pick(SUPER_COLOURS);
+    if (parked < nParked) {
+      const side = rand() < 0.5 ? 1 : -1;
+      const off = side * (pc.w / 2 - 1.8);
+      const x = q.x - q.tz * off, z = q.z + q.tx * off;
+      list.push(makeCar(scene, 'parked', x, z, Math.atan2(q.tx, q.tz) + (rand() < 0.5 ? 0 : Math.PI), colour, design));
+      parked++;
+    } else {
+      if (Math.hypot(q.x - px, q.z - pz) < 60) continue;
+      const c = makeCar(scene, 'traffic', q.x, q.z, 0, colour, design);
+      c.p = pc; c.s = s; c.dir = rand() < 0.5 ? 1 : -1;
+      placeOnRoad(c); sync(c);
+      list.push(c);
+      moving++;
+    }
   }
 }

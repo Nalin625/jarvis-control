@@ -5,7 +5,7 @@ import { createLighting, tuneMaterials } from './lighting.js';
 import { buildContactShade } from './contact.js';
 import { createPeople } from './people.js';
 import { makeHuman } from './humans.js';
-import { makeCar, sync, drive, bumpCars, driveTraffic, policeStep, spawnPolice, spawnTraffic, spawnParked, inSolid, drawCarParts } from './vehicles.js';
+import { makeCar, sync, drive, bumpCars, driveTraffic, policeStep, spawnPolice, spawnTraffic, spawnParked, spawnSupercars, inSolid, drawCarParts } from './vehicles.js';
 import { groundY } from './layout.js';
 import { buildSkyline } from './skyline.js';
 import { createSky } from './sky.js';
@@ -20,6 +20,8 @@ import { initScreens, bootDone, enterPlay, onTitle } from './screens.js';
 import { applyPbr } from './surfaces.js';
 import { WATER_TIME, updateWater } from './water.js';
 import { updateGrass } from './grass.js';
+import { initDrive, steerTowards, carMotion, resetRide, driveHud } from './driving.js';
+import { initCarFx, updateCarFx, shakeOffset } from './carfx.js';
 
 const $ = (id) => document.getElementById(id);
 const WALK = 4.2, RUN = 7.6;
@@ -52,7 +54,9 @@ scene.fog = new THREE.Fog(HORIZON, 190, 680);   // a closer haze, so the far blo
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
 camera.layers.enable(1);                              // the sky is on layer 1 (see sky.js)
-const motion = createMotionBlur(renderer, scene, camera);   // the motion blur for fast driving (motionblur.js)
+const motion = createMotionBlur(renderer, scene, camera);
+initDrive();                                 // the car's controls, gauge and wheel (driving.js)
+initCarFx(scene, renderer, camera);          // tyre smoke, squeal, the view at speed, and shake (carfx.js)   // the motion blur for fast driving (motionblur.js)
 function resize() {
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   motion.setSize(window.innerWidth, window.innerHeight);
@@ -82,6 +86,7 @@ const cars = [];
 const rand = rng(4242);
 spawnParked(scene, 16, cars, rand);                                   // parked cars along the kerbs
 spawnTraffic(scene, 8, cars, world.start.x, world.start.z, rand);     // traffic on the roads
+spawnSupercars(scene, 8, 5, cars, world.start.x, world.start.z, rand);   // supercars: 8 parked to steal, 5 flying past
 
 // ---- state -----------------------------------------------------------------------------------------
 const P = { x: world.start.x, z: world.start.z, h: 0, y: 0, vy: 0, hp: 100, ammo: MAG, reload: 0, fireCd: 0,
@@ -214,14 +219,16 @@ function nearestCar(max) {
 function getIn(c) {
   c.kind = 'player';
   P.inCar = c;
+  resetRide(c);
   P.y = 0; P.vy = 0;
   sfx.click(true);
-  say('IN CAR', 1.2);
+  say(c.name ? 'IN ' + c.name.toUpperCase() : 'IN CAR', 1.2);
 }
 function getOut() {
   const c = P.inCar, [rx, rz] = rightOf(c.h);
   c.kind = 'parked'; c.v = 0;
   P.inCar = null;
+  resetRide(c);
   sfx.click(false);
   P.x = c.x + rx * 2.4; P.z = c.z + rz * 2.4;
   pushOut(P, 0.4, groundY(P.x, P.z));
@@ -249,9 +256,11 @@ function step(dt) {
   } else if (P.inCar) {
     const c = P.inCar;
     if (Math.abs(i.turn) < 0.01 && Math.abs(look.dx) < 0.01) cam.yaw = turnTo(cam.yaw, c.h, 1.5 * dt);
-    drive(c, dt, i.sy, i.sx, i.brake);
+    const steer = steerTowards(c, i.steer, dt);   // the wheel turns at a finite rate and springs back (driving.js)
+    drive(c, dt, i.sy, steer, i.brake);
     bumpCars(c, cars);
     sync(c);
+    carMotion(c, dt, i.brake);                    // the body leans, dips and bobs; the wheels turn and spin
     P.x = c.x; P.z = c.z; P.h = c.h;
     if (take('act')) getOut();
   } else {
@@ -287,6 +296,9 @@ function step(dt) {
     else P.reload = RELOAD;
   }
   if (P.ammo === 0 && P.reload <= 0 && P.dead <= 0) P.reload = RELOAD;
+
+  // a supercar farther than 50 m casts no shadow: it is too small to see, and its shadow costs a draw per material
+  for (const c of cars) if (c.own) c.g.castShadow = Math.hypot(c.x - P.x, c.z - P.z) < 50;
 
   // cars: traffic, parked, the player's car knocking people over, and police
   for (const c of cars) {
@@ -329,7 +341,7 @@ function step(dt) {
     if (near || T - P.lastHurt > 8) P.hp = Math.min(100, P.hp + (near ? 20 : 6) * dt);
   }
 
-  sfx.engine(P.inCar ? Math.abs(P.inCar.v) : 0, !!P.inCar && P.dead <= 0);
+  sfx.engine(P.inCar ? Math.abs(P.inCar.v) : 0, !!P.inCar && P.dead <= 0, P.inCar && P.inCar.ride ? P.inCar.ride.rpm : 0);
   people.update(dt, P.x, P.z);
   phone.update(dt);
   updateHud(dt);
@@ -366,6 +378,8 @@ function placeCamera() {
   const floor = groundY(tx, tz) + 0.35 + (c ? 1.65 * up : 0);
   const cy = Math.max(floor, ey + sp * d);
   camera.position.set(cx, cy, cz);
+  const so = shakeOffset(performance.now() / 1000);   // a jolt after a hit, and a rumble at speed (carfx.js)
+  camera.position.x += so[0]; camera.position.y += so[1]; camera.position.z += so[2];
   camera.lookAt(cx + fx * cp, cy - sp, cz + fz * cp);
   camInside = !c && d < 1.2;
   // the sun and the sky follow you, so shadows stay around you
@@ -374,12 +388,15 @@ function placeCamera() {
   P.camYaw = cam.yaw;
 }
 
-let shownStars = -1, shownHp = -1;
+let shownStars = -1, shownHp = -1, shownInCar = false;
 function setText(id, s, key) {
   const el = $(id);
   if (el[key] !== s) { el[key] = s; el.textContent = s; }
 }
 function updateHud(dt) {
+  // the cockpit (the car's controls and gauge) shows while you drive, and the walking controls hide
+  const inCar = !!P.inCar && P.dead <= 0;
+  if (inCar !== shownInCar) { shownInCar = inCar; $('hud').classList.toggle('in-car', inCar); }
   if (bannerTimer > 0) { bannerTimer -= dt; if (bannerTimer <= 0) $('banner').style.opacity = '0'; }
   if (feedTimer > 0) { feedTimer -= dt; if (feedTimer <= 0) $('feed').innerHTML = ''; }
   if (tracerTimer > 0) { tracerTimer -= dt; if (tracerTimer <= 0) tracer.visible = false; }
@@ -425,6 +442,10 @@ function frame(now) {
   if (running && !fullMap.isOpen()) step(dt);   // the world waits while the full map is open
   else takeLook();                       // drop look drags made on the menu or the map
   placeCamera();
+  const simDt = running && !fullMap.isOpen() ? dt : 0;
+  const drivingNow = P.inCar && P.dead <= 0 ? P.inCar : null;
+  updateCarFx(simDt, drivingNow);          // the tyre smoke, the squeal and the view at speed (carfx.js)
+  if (drivingNow) driveHud(drivingNow);    // the gauge, gear, revs and wheel (driving.js)
   updateGrass(camera.position, now / 1000, { x: P.x, z: P.z, dt: raw });   // the wind's clock, the blades the player bends, the grass grown around the camera (grass.js)
   updateWater(camera);                   // the water near the camera refracts; the rest uses the simpler material (water.js)
   drawCarParts(cars);                    // the shared car parts follow every car this frame

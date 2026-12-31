@@ -60,9 +60,9 @@ function carGeometry() {
     cabin: extrudeAcross(cab, 1.6, 0.08),
     tyre: (() => { const t = new THREE.CylinderGeometry(0.4, 0.4, 0.3, 48); t.rotateZ(Math.PI / 2); return t; })(),
     rim: (() => { const r = new THREE.CylinderGeometry(0.22, 0.22, 0.32, 36); r.rotateZ(Math.PI / 2); return r; })(),
-    bumper: (() => { const b = new THREE.CapsuleGeometry(0.11, 1.5, 8, 24); b.rotateZ(Math.PI / 2); return b; })(),
-    bar: (() => { const b = new THREE.CapsuleGeometry(0.1, 0.9, 8, 24); b.rotateZ(Math.PI / 2); return b; })(),
-    dome: new THREE.SphereGeometry(0.15, 28, 20),
+    bumper: (() => { const b = new THREE.CapsuleGeometry(0.11, 1.5, 6, 14); b.rotateZ(Math.PI / 2); return b; })(),
+    bar: (() => { const b = new THREE.CapsuleGeometry(0.1, 0.9, 6, 14); b.rotateZ(Math.PI / 2); return b; })(),
+    dome: new THREE.SphereGeometry(0.15, 18, 13),
   };
   return carShapes;
 }

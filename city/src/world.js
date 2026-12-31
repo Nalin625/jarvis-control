@@ -6,7 +6,7 @@ import { buildLayout, groundY, HOSPITAL, SPAWN, SOCIETY_START, INSET } from './l
 import { buildRoadNetwork, roadFootprints } from './roadnet.js';
 import { buildFlora } from './flora.js';
 import { buildBlobShadows } from './contact.js';
-import { buildGroundWear, buildStreetClutter, buildRooftopClutter, buildContactShadows } from './detail.js';
+import { buildGroundWear, buildStreetClutter, buildStreetFurniture, buildRooftopClutter, buildContactShadows } from './detail.js';
 import { makeArchMaterials, buildType } from './architecture.js';
 import { makeFacadeStyles, facadeBox, FLOOR, makeWalls } from './facade.js';
 import { buildSociety } from './society.js';
@@ -554,6 +554,7 @@ export function buildWorld(scene) {
   walls.build(scene);
   LIGHT.windowMat = walls.litMat;                  // the lit windows glow at night (lighting.js)
   buildStreetClutter(scene, L, shops);             // bins, hoardings, rolled-down shutters (detail.js)
+  buildStreetFurniture(scene, L);                  // hydrants, post boxes, planters, utility boxes, drain grates (detail.js)
   buildRooftopClutter(scene, roofs);               // dishes, antennas, heaters, tanks, railings (detail.js)
 
   // the balcony parts, pilasters and drainpipes as one instanced mesh, and the railing panels as another

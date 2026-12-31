@@ -120,6 +120,52 @@ export function buildStreetClutter(scene, L, shops) {
   instanced(scene, BOX, shutters, 'shop-shutters');
 }
 
+// ---- street furniture: hydrants, post boxes, planters with shrubs, utility boxes, and drain grates in the kerb. Each
+// part is small and draws from its own seeded source; like the bins, they have no collisions.
+export function buildStreetFurniture(scene, L) {
+  const R = rng(4417);
+  const hydrants = [], caps = [], posts = [], planters = [], shrubs = [], utils = [], grates = [];
+  const POST = [0xb3261e, 0x1f4e9c], CONCRETE = [0xb7b2a8, 0xa9a49a], SHRUB = [0x3c7d34, 0x4f8a3a], UTIL = [0x7d848a, 0x5e6870];
+  for (const pc of L.pieces) {
+    if (pc.len < 30) continue;
+    const hw = pc.w / 2;
+    for (let k = 0; k < Math.floor(pc.len / 30); k++) {
+      const s = 8 + R() * (pc.len - 16), side = R() < 0.5 ? -1 : 1;
+      const p = L.pointOn(pc, s);
+      const nx = -p.tz * side, nz = p.tx * side;                    // out from the road, onto the pavement
+      const turn = Math.atan2(-p.tz, p.tx);                         // long sides along the road
+      const at = (d) => ({ x: p.x + nx * d, z: p.z + nz * d });
+      const r = R();
+      if (r < 0.10) {                                               // a fire hydrant, close to the kerb
+        const q = at(hw + 1.05), y = groundY(q.x, q.z);
+        hydrants.push({ p: [q.x, y + 0.3, q.z], s: [0.22, 0.6, 0.22], c: 0xc62828 });
+        caps.push({ p: [q.x, y + 0.64, q.z], s: [0.28, 0.08, 0.28], c: 0xf9a825 });
+      } else if (r < 0.16) {                                        // a post box on the pavement
+        const q = at(hw + 1.6), y = groundY(q.x, q.z);
+        posts.push({ p: [q.x, y + 0.5, q.z], turn, s: [0.42, 0.9, 0.36], c: POST[Math.floor(R() * POST.length)] });
+      } else if (r < 0.26) {                                        // a planter: a concrete trough with a shrub in it
+        const q = at(hw + 2.1), y = groundY(q.x, q.z);
+        planters.push({ p: [q.x, y + 0.25, q.z], turn, s: [1.6, 0.5, 0.6], c: CONCRETE[Math.floor(R() * CONCRETE.length)] });
+        shrubs.push({ p: [q.x, y + 0.67, q.z], turn, s: [1.5, 0.35, 0.5], c: SHRUB[Math.floor(R() * SHRUB.length)] });
+      } else if (r < 0.32) {                                        // a utility box on the pavement
+        const q = at(hw + 1.9), y = groundY(q.x, q.z);
+        utils.push({ p: [q.x, y + 0.7, q.z], turn, s: [1.1, 1.4, 0.6], c: UTIL[Math.floor(R() * UTIL.length)] });
+      }
+      if (R() < 0.35) {                                             // a drain grate in the kerb, on the road's edge
+        const q = at(hw - 0.4), y = groundY(q.x, q.z);
+        grates.push({ p: [q.x, y + 0.05, q.z], turn, s: [0.55, 0.03, 0.4], c: 0x2b2f33 });
+      }
+    }
+  }
+  instanced(scene, CYL, hydrants, 'street-hydrants');
+  instanced(scene, CYL, caps, 'street-hydrant-caps');
+  instanced(scene, BOX, posts, 'street-post-boxes');
+  instanced(scene, BOX, planters, 'street-planters');
+  instanced(scene, BOX, shrubs, 'street-shrubs');
+  instanced(scene, BOX, utils, 'street-utility-boxes');
+  instanced(scene, BOX, grates, 'street-drain-grates');
+}
+
 // ---- ground -----------------------------------------------------------------------------------------------------
 // Flat coloured shapes with an alpha per corner, drawn as one mesh.
 class Wash {

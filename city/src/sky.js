@@ -229,7 +229,7 @@ export function createSky(scene) {
     updateEnv(renderer, pos, dt) {
       envTimer -= dt;
       if (envTimer > 0) return;
-      envTimer = 0.5;
+      envTimer = 1.0;   // the sky's reflection is redrawn once a second: it changes slowly, and each redraw draws the scene six times
       envCam.position.copy(pos);
       envCam.update(renderer, scene);
     },

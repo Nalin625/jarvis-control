@@ -47,6 +47,10 @@ let resScale = RES_MAX;
 renderer.setPixelRatio(resScale);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// the shadows are drawn every other frame (see frame), not every draw: the mirrors and the sky's reflection draw the scene too,
+// and each of those draws would otherwise draw every shadow caster again
+renderer.shadowMap.autoUpdate = false;
+let shadowFrame = 0;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 const scene = new THREE.Scene();
@@ -419,11 +423,11 @@ function updateHud(dt) {
   setText('kills', 'KO ' + P.kills, '_t');
 }
 
-// The resolution follows the frame rate, read every half second: a quarter step down after two seconds of slow frames,
+// The resolution follows the frame rate, read every half second: a quarter step down after two seconds of slow frames (under 30),
 // and back up after four seconds of fast ones. It never goes above the screen's own density (2x) or below 1x.
 let slowReadings = 0, fastReadings = 0;
 function tuneResolution(fps) {
-  slowReadings = fps < 24 ? slowReadings + 1 : 0;
+  slowReadings = fps < 30 ? slowReadings + 1 : 0;
   fastReadings = fps > 50 ? fastReadings + 1 : 0;
   let next = resScale;
   if (slowReadings >= 4 && resScale > 1) { next = Math.max(1, resScale - 0.25); slowReadings = 0; }
@@ -433,6 +437,7 @@ function tuneResolution(fps) {
 
 function frame(now) {
   requestAnimationFrame(frame);
+  renderer.shadowMap.needsUpdate = (shadowFrame++ & 1) === 0;   // the shadow map is redrawn on every other frame
   WATER_TIME.value = now / 1000;   // the waves on the pool, the fountain and the puddles (water.js)
   const raw = (now - lastNow) / 1000;
   const dt = Math.min(0.05, raw);

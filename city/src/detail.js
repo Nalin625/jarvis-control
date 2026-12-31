@@ -1,15 +1,17 @@
 // Visual detail along the streets and on the roofs, all without collisions: bins and hoardings on the pavements,
 // rolled-down shutters on some shopfronts, satellite dishes, antennas, solar water heaters, drum tanks and terrace
 // railings on the flat roofs, and wear on the ground: grime at the kerbs, repair patches on the road, and paving slabs
-// of different tints on the pavements. Each part draws from its own seeded random source, so nothing else changes.
+// of different tints on the pavements, and cast-iron manhole covers in the road. Each part draws from its own seeded random source, so nothing else changes.
 import * as THREE from 'three';
 import { groundY, rng } from './layout.js';
+import { pavingMaterial } from './realmat.js';
 
 const BOX = new THREE.BoxGeometry(1, 1, 1);
 const CYL = new THREE.CylinderGeometry(1, 1, 1, 20);
 const EULER = new THREE.Euler(), QUAT = new THREE.Quaternion(), MAT = new THREE.Matrix4();
 const POS = new THREE.Vector3(), SCALE = new THREE.Vector3(), COL = new THREE.Color();
 const LIFT = 0.045;   // flat marks sit this far above the ground, clear of the road (0.03) and the terrain's own rounding
+const MANHOLE = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45, metalness: 0.75 });   // cast iron; each cover's tint comes per instance
 
 // a lot's frame, as in world.js: lot-local (u, v) to world (x, z)
 function W(lot, u, v) {
@@ -17,9 +19,9 @@ function W(lot, u, v) {
 }
 
 // one instanced mesh of unit geometry. Each item: p = [x, y, z] its centre, s = [sx, sy, sz], turn and tilt in radians, c = colour
-function instanced(scene, geo, items, name) {
+function instanced(scene, geo, items, name, material) {
   if (!items.length) return;
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75 });
+  const mat = material || new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75 });
   const mesh = new THREE.InstancedMesh(geo, mat, items.length);
   items.forEach((it, n) => {
     EULER.set(it.tilt || 0, it.turn || 0, 0, 'YXZ');
@@ -110,6 +112,9 @@ export function buildStreetClutter(scene, L, shops) {
     const w = W(s.lot, s.u, -s.lot.hv - 0.16);
     shutters.push({ p: [w.x, s.base + 1.1, w.z], turn: -s.lot.a, s: [s.w, 2.2, 0.12], c: SHUTTER[Math.floor(R() * SHUTTER.length)] });
   }
+  const shade = new Wash();                                        // a soft shadow under each bin, so it stands on the pavement
+  for (const b of bins) contactDisc(shade, b.p[0], b.p[2], 0.5, 0.45);
+  shade.mesh(scene);
   instanced(scene, CYL, bins, 'street-bins');
   instanced(scene, BOX, boards, 'street-hoardings');
   instanced(scene, BOX, shutters, 'shop-shutters');
@@ -140,6 +145,36 @@ class Wash {
   }
 }
 
+// paving slabs: each a flat quad with its own tint, all on the one paving material, which carries the joints
+class Slabs {
+  constructor() { this.p = []; this.c = []; this.uv = []; this.i = []; }
+  // one slab: four points [x, y, z] in order along the pavement and then across it, and a tint as a hex colour
+  quad(pts, tint) {
+    const b = this.p.length / 3, [A, B, C] = pts;
+    pts.forEach((q) => this.p.push(q[0], q[1], q[2]));
+    const col = new THREE.Color(tint);   // three.js colours are linear, and the vertex colours are read as they are
+    for (let k = 0; k < 4; k++) this.c.push(col.r, col.g, col.b);
+    this.uv.push(0, 0, 0, 1, 1, 1, 1, 0);
+    // wind the two triangles so that they face up, whichever side of the road the slab is on
+    const up = (B[2] - A[2]) * (C[0] - A[0]) - (B[0] - A[0]) * (C[2] - A[2]) > 0;
+    for (const k of up ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) this.i.push(b + k);
+  }
+  mesh(scene) {
+    if (!this.i.length) return;
+    const g = new THREE.BufferGeometry(), n = [];
+    for (let k = 0; k < this.p.length / 3; k++) n.push(0, 1, 0);
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+    g.setIndex(this.i);
+    const m = new THREE.Mesh(g, pavingMaterial());
+    m.name = 'paving';
+    m.receiveShadow = true;
+    scene.add(m);
+  }
+}
+
 // the ground point at distance s along piece pc, o metres out from its centre line on the given side (+1 or -1)
 function sideAt(L, pc, s, side, o) {
   const q = L.pointOn(pc, s);
@@ -150,8 +185,8 @@ function sideAt(L, pc, s, side, o) {
 // grime along each kerb, dark repair patches on the road, and paving slabs of different tints on the pavements
 export function buildGroundWear(scene, L) {
   const R = rng(9009);
-  const wash = new Wash();
-  const SLAB = [0x7d7262, 0xc9c3b4, 0x5e6670];
+  const wash = new Wash(), slabs = new Slabs();
+  const SLAB = [0x8f9090, 0xc3c3bf, 0x6f7377];   // neutral greys, so the paving reads as cast concrete, not brown
   for (const pc of L.pieces) {
     const hw = pc.w / 2;
     for (const side of [1, -1]) {
@@ -165,10 +200,9 @@ export function buildGroundWear(scene, L) {
       // paving slabs: 2.4 m long, 1.2 m across, each a tint of its own, some left out
       for (let s = 2; s < pc.len - 4.8; s += 2.4) {
         if (R() < 0.35) continue;
-        const tint = SLAB[Math.floor(R() * SLAB.length)], alpha = 0.16 + R() * 0.08;
-        wash.shape([sideAt(L, pc, s, side, hw + 0.5), sideAt(L, pc, s, side, hw + 1.7),
-          sideAt(L, pc, s + 2.4, side, hw + 1.7), sideAt(L, pc, s + 2.4, side, hw + 0.5)],
-          [((tint >> 16) & 255) / 255, ((tint >> 8) & 255) / 255, (tint & 255) / 255], [alpha, alpha, alpha, alpha]);
+        const tint = SLAB[Math.floor(R() * SLAB.length)];
+        slabs.quad([sideAt(L, pc, s, side, hw + 0.5), sideAt(L, pc, s, side, hw + 1.7),
+          sideAt(L, pc, s + 2.4, side, hw + 1.7), sideAt(L, pc, s + 2.4, side, hw + 0.5)], tint);
       }
     }
     // repair patches on the tarmac: a dark ellipse, a few per 35 m
@@ -184,6 +218,53 @@ export function buildGroundWear(scene, L) {
         pts.push([x, groundY(x, z) + LIFT, z]);
       }
       wash.shape(pts, [0.12, 0.12, 0.13], pts.map(() => 0.22));
+    }
+  }
+  wash.mesh(scene);
+  slabs.mesh(scene);
+  // manhole covers: a cast-iron disc about 0.6 m across, set flush in the road, about one per 60 m, from its own random source
+  const M = rng(9111), covers = [];
+  for (const pc of L.pieces) {
+    const hw = pc.w / 2;
+    for (let k = 0; k < Math.floor(pc.len / 60); k++) {
+      const s = M() * pc.len, o = (M() * 2 - 1) * (hw - 2.5);
+      const q = L.pointOn(pc, s);
+      const x = q.x - q.tz * o, z = q.z + q.tx * o;
+      covers.push({ p: [x, groundY(x, z) + LIFT, z], s: [0.3, 0.025, 0.3], c: 0x4b5057 });
+    }
+  }
+  instanced(scene, CYL, covers, 'manholes', MANHOLE);
+}
+
+// ---- contact shadows: dark ground where things meet the ground, so nothing floats ------------------------------------
+const SHADE = [0.03, 0.03, 0.035];
+// a soft dark disc of ground at (x, z), r metres across: dark in the middle, clear at the edge
+function contactDisc(wash, x, z, r, a) {
+  const pts = [[x, groundY(x, z) + LIFT, z]];
+  for (let j = 0; j < 12; j++) {
+    const th = (j / 12) * Math.PI * 2, px = x + Math.cos(th) * r, pz = z + Math.sin(th) * r;
+    pts.push([px, groundY(px, pz) + LIFT, pz]);
+  }
+  wash.shape(pts, SHADE, [a, ...new Array(12).fill(0)]);
+}
+
+// buildings: a dark band where each wall meets the ground, clear 1.4 m out, and the same at each outside corner
+export function buildContactShadows(scene, L) {
+  const wash = new Wash(), R0 = 1.4, A = 0.55;
+  for (const lot of L.lots) {
+    const { hu, hv } = lot;
+    const at = (u, v) => { const w = W(lot, u, v); return [w.x, groundY(w.x, w.z) + LIFT, w.z]; };
+    // the four walls, each as [inner start, inner end, outward direction]
+    const walls = [[[-hu, hv], [hu, hv], [0, 1]], [[hu, -hv], [-hu, -hv], [0, -1]],
+      [[hu, hv], [hu, -hv], [1, 0]], [[-hu, -hv], [-hu, hv], [-1, 0]]];
+    for (const [p, q, n] of walls) {
+      wash.shape([at(p[0], p[1]), at(q[0], q[1]), at(q[0] + n[0] * R0, q[1] + n[1] * R0), at(p[0] + n[0] * R0, p[1] + n[1] * R0)],
+        SHADE, [A, A, 0, 0]);
+    }
+    // the outside corners: dark at the corner, clear R0 out along both walls
+    for (const [cu, cv] of [[hu, hv], [hu, -hv], [-hu, -hv], [-hu, hv]]) {
+      const su = Math.sign(cu), sv = Math.sign(cv);
+      wash.shape([at(cu, cv), at(cu + su * R0, cv), at(cu + su * R0, cv + sv * R0), at(cu, cv + sv * R0)], SHADE, [A, 0, 0, 0]);
     }
   }
   wash.mesh(scene);

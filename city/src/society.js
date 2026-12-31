@@ -134,6 +134,7 @@ export function buildSociety(scene, C) {
   const colMat = new THREE.MeshStandardMaterial({ color: 0xf1ead8, roughness: 0.6 });
   const ceilingMat = new THREE.MeshStandardMaterial({ color: 0xf1ead8, roughness: 0.6, side: THREE.DoubleSide });
   const pathMat = new THREE.MeshStandardMaterial({ color: 0xd9d1bd, roughness: 0.9 });
+  pathMat.userData.surface = 'tile';   // the garden walks and the plaza are paving slabs
   const courtMat = new THREE.MeshStandardMaterial({ color: 0x3f6fa0, roughness: 0.7 });
   const lineMat = new THREE.MeshStandardMaterial({ color: 0xf4f4f4, roughness: 0.6 });
   const sandPit = new THREE.MeshStandardMaterial({ color: 0xe2cf9a, roughness: 1 });
@@ -217,7 +218,7 @@ export function buildSociety(scene, C) {
   const CUT = 2.0;   // the corner cut of a tower, in metres
   // opt.floors sets the storeys (33 for the plan's towers), and opt.balconies: false leaves the balconies off (the filler)
   const tower = (x0, x1, z0, z1, h, opt = {}) => {
-    const tone = TONES[Math.floor(Math.abs(x0 * 7.3 + z0 * 3.1)) % TONES.length];
+    const tone = opt.tone || TONES[Math.floor(Math.abs(x0 * 7.3 + z0 * 3.1)) % TONES.length];
     const wallMat = new THREE.MeshStandardMaterial({ map: tiled(facade, 1 / 3.5, 1 / 3.2), color: tone, roughness: 0.85 });
     chamfer(x0, x1, z0, z1, 0, h, CUT, wallMat);
     solids.push({ x0, x1, z0, z1, h });
@@ -300,8 +301,9 @@ export function buildSociety(scene, C) {
     for (const sx of [-1.5, 1.5]) boxAt(sx - 0.06, sx + 0.06, 0, 2.4, z - 0.06, z + 0.06, steel);
     for (const sx of [-0.6, 0.6]) boxAt(x + sx - 0.05, x + sx + 0.05, 1.0, 2.2, z - 0.02, z + 0.02, playYellow);
     boxAt(x + 4.0, x + 4.6, 0, 1.5, z - 0.5, z + 0.5, playRed);   // the slide's ladder side
-    const slide = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.1, 3.2), playYellow);
-    slide.position.set(x + 3.0, 0.9, z); slide.rotation.z = -0.5; slide.castShadow = true; scene.add(slide);
+    // the slide runs from the top of the ladder side (1.5 m) down to the ground, 2.8 m out: 2.83 m long, tilted by its rise and run
+    const slide = new THREE.Mesh(new THREE.BoxGeometry(2.83, 0.1, 0.9), playYellow);
+    slide.position.set(x + 2.8, 0.75, z); slide.rotation.z = Math.atan2(1.5, 2.4); slide.castShadow = true; scene.add(slide);
   };
 
   // every block gets a base lawn, then its own layout
@@ -338,26 +340,27 @@ export function buildSociety(scene, C) {
     const signMat = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.6, side: THREE.DoubleSide });
     if (g.side === 'W') {
       const d0 = B.x0 + B.t, d1 = d0 + 4;   // the portico runs east from the wall
-      boxAt(d0, d1, 0, 5.5, c - 7, c - 2, sandy); solidBox(d0, d1, c - 7, c - 2, 5.5);
-      boxAt(d0, d1, 0, 5.5, c + 2, c + 7, sandy); solidBox(d0, d1, c + 2, c + 7, 5.5);
-      boxAt(d0, d1, 5.5, 7.2, c - 5, c + 5, sandy);
-      boxAt(d0 - 0.2, d1 + 0.3, 7.2, 7.5, c - 5.4, c + 5.4, terracotta);
+      boxAt(d0, d1, 0, 3.6, c - 7, c - 2, sandy); solidBox(d0, d1, c - 7, c - 2, 3.6);
+      boxAt(d0, d1, 0, 3.6, c + 2, c + 7, sandy); solidBox(d0, d1, c + 2, c + 7, 3.6);
+      boxAt(d0 - 0.5, d1, 5.5, 7.2, c - 6.1, c + 6.1, sandy);   // rests on the four column tops
+      boxAt(d0 - 0.6, d1 + 0.3, 7.2, 7.5, c - 6.2, c + 6.2, terracotta);
       for (const colZ of [c - 5.6, c - 2.4, c + 2.4, c + 5.6]) {
         const col = new THREE.Mesh(colGeo, colMat);
         col.position.set(d0 - 0.5, 2.75, colZ); col.castShadow = true; scene.add(col);
         trees.push({ x: d0 - 0.5, z: colZ, r: 0.42 });
       }
       const sign3 = new THREE.Mesh(new THREE.PlaneGeometry(8, 2), signMat);
-      sign3.position.set(d0 - 0.05, 6.35, c); sign3.rotation.y = -Math.PI / 2;   // it faces the road, to the west
+      sign3.position.set(d0 - 0.55, 6.35, c); sign3.rotation.y = -Math.PI / 2;   // it faces the road, to the west
       scene.add(sign3);
       return;
     }
     const north = g.side === 'N';
     const d0 = north ? B.z0 + B.t : B.z1 - B.t - 4, d1 = d0 + 4;
-    boxAt(c - 7, c - 2, 0, 5.5, d0, d1, sandy); solidBox(c - 7, c - 2, d0, d1, 5.5);
-    boxAt(c + 2, c + 7, 0, 5.5, d0, d1, sandy); solidBox(c + 2, c + 7, d0, d1, 5.5);
-    boxAt(c - 5, c + 5, 5.5, 7.2, d0 + 0.4, d1, sandy);
-    boxAt(c - 5.4, c + 5.4, 7.2, 7.5, d0 + 0.2, d1 + 0.3, terracotta);
+    boxAt(c - 7, c - 2, 0, 3.6, d0, d1, sandy); solidBox(c - 7, c - 2, d0, d1, 3.6);
+    boxAt(c + 2, c + 7, 0, 3.6, d0, d1, sandy); solidBox(c + 2, c + 7, d0, d1, 3.6);
+    const zA = north ? d0 - 0.5 : d0, zB = north ? d1 : d1 + 0.5;   // the upper block rests on the four column tops
+    boxAt(c - 6.1, c + 6.1, 5.5, 7.2, zA, zB, sandy);
+    boxAt(c - 6.2, c + 6.2, 7.2, 7.5, zA - 0.1, zB + 0.1, terracotta);
     for (const colX of [c - 5.6, c - 2.4, c + 2.4, c + 5.6]) {
       const col = new THREE.Mesh(colGeo, colMat);
       const colZ = north ? d0 - 0.5 : d1 + 0.5;
@@ -365,10 +368,126 @@ export function buildSociety(scene, C) {
       trees.push({ x: colX, z: colZ, r: 0.42 });
     }
     const sign2 = new THREE.Mesh(new THREE.PlaneGeometry(8, 2), signMat);
-    sign2.position.set(c, 6.35, north ? d0 - 0.05 : d1 + 0.05); sign2.rotation.y = north ? Math.PI : 0;
+    sign2.position.set(c, 6.35, north ? d0 - 0.55 : d1 + 0.55); sign2.rotation.y = north ? Math.PI : 0;
     scene.add(sign2);
   };
   for (const g of GATES) buildGate(g);
+
+  // ---- the gates' finishing, to match the photo: a second tier and a cap on the portico, capitals and plinths on the
+  // columns, iron spear railings on the wall tops beside each gate, a guard booth, yellow bollards and two palms
+  const iron = new THREE.MeshStandardMaterial({ color: 0x202226, roughness: 0.45, metalness: 0.5 });
+  const boothGlass = new THREE.MeshStandardMaterial({ color: 0x1c2a33, roughness: 0.15, metalness: 0.2 });
+  const bollardMat = new THREE.MeshStandardMaterial({ color: 0xf0b800, roughness: 0.5 });
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0x3d7a33, roughness: 0.8, side: THREE.DoubleSide });
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x8b6d4f, roughness: 0.9 });
+  const palm = (x, z, h) => {
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, h, 8), trunkMat);
+    trunk.position.set(x, h / 2, z); trunk.castShadow = true; scene.add(trunk);
+    for (let i = 0; i < 8; i++) {                       // eight fronds, each drooping from the crown
+      const piv = new THREE.Group();
+      piv.position.set(x, h, z); piv.rotation.y = (i / 8) * Math.PI * 2;
+      const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.03, 2.6), leafMat);
+      leaf.position.set(0, -0.35, 1.25); leaf.rotation.x = 0.45; leaf.castShadow = true;
+      piv.add(leaf); scene.add(piv);
+    }
+    trees.push({ x, z, r: 0.35 });
+  };
+  const dressGate = (g) => {
+    const c = g.at;
+    // the gate's frame: u runs along the wall from the gate's centre; k runs from the portico's outer face into the
+    // society (k < 0 is the road side). The sides differ only in which way the axes point.
+    let F;
+    if (g.side === 'W') {
+      const f = B.x0 + B.t - 0.5;
+      F = {
+        P: (u, k) => [f + k, c + u],
+        box: (u0, u1, k0, k1, y0, y1, m) => boxAt(f + k0, f + k1, y0, y1, c + u0, c + u1, m),
+        solid: (u0, u1, k0, k1, h) => solidBox(f + k0, f + k1, c + u0, c + u1, h),
+        run: (u0, u1, y0, y1, m) => boxAt(B.x0, B.x0 + B.t, y0, y1, c + u0, c + u1, m),
+        bar: (u) => [B.x0 + B.t / 2, c + u],
+      };
+    } else if (g.side === 'N') {
+      const f = B.z0 + B.t - 0.5;
+      F = {
+        P: (u, k) => [c + u, f + k],
+        box: (u0, u1, k0, k1, y0, y1, m) => boxAt(c + u0, c + u1, y0, y1, f + k0, f + k1, m),
+        solid: (u0, u1, k0, k1, h) => solidBox(c + u0, c + u1, f + k0, f + k1, h),
+        run: (u0, u1, y0, y1, m) => boxAt(c + u0, c + u1, y0, y1, B.z0, B.z0 + B.t, m),
+        bar: (u) => [c + u, B.z0 + B.t / 2],
+      };
+    } else {
+      const f = B.z1 - B.t + 0.5;
+      F = {
+        P: (u, k) => [c + u, f - k],
+        box: (u0, u1, k0, k1, y0, y1, m) => boxAt(c + u0, c + u1, y0, y1, f - k1, f - k0, m),
+        solid: (u0, u1, k0, k1, h) => solidBox(c + u0, c + u1, f - k1, f - k0, h),
+        run: (u0, u1, y0, y1, m) => boxAt(c + u0, c + u1, y0, y1, B.z1 - B.t, B.z1, m),
+        bar: (u) => [c + u, B.z1 - B.t / 2],
+      };
+    }
+    // the columns get a capital and a plinth each
+    for (const u of [-5.6, -2.4, 2.4, 5.6]) {
+      const [x, z] = F.P(u, 0);
+      boxAt(x - 0.55, x + 0.55, 5.35, 5.6, z - 0.55, z + 0.55, cream);
+      boxAt(x - 0.6, x + 0.6, 0, 0.35, z - 0.6, z + 0.6, sandy);
+    }
+    // a second tier on the centre, with its own cap, so the top steps up as it does in the photo
+    F.box(-3.4, 3.4, 0.2, 3.8, 7.5, 8.3, sandy);
+    F.box(-3.8, 3.8, 0.1, 4.1, 8.3, 8.55, terracotta);
+    // a guard booth against the wall, inside the gate on the right, with a dark glass front to the road
+    F.box(8.6, 11, 1, 3, 0, 2.7, cream);
+    F.box(8.8, 10.8, 0.97, 1.03, 0.6, 2.1, boothGlass);
+    F.box(8.3, 11.3, 0.8, 3.2, 2.7, 2.9, terracotta);
+    F.solid(8.6, 11, 1, 3, 2.7);
+    // iron spear railings on the wall tops either side of the gate: a rail, and bars every 32 cm
+    const bars = [];
+    for (const [u0, u1] of [[7, 22], [-22, -7]]) {
+      F.run(u0, u1, 2.4, 2.46, iron);
+      for (let u = u0 + 0.2; u < u1; u += 0.32) bars.push(F.bar(u));
+    }
+    const barMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.035, 0.8, 0.035), iron, bars.length);
+    const m4 = new THREE.Matrix4();
+    bars.forEach(([x, z], i) => { m4.makeTranslation(x, 2.0, z); barMesh.setMatrixAt(i, m4); });
+    scene.add(barMesh);
+    // the black iron gate on the right, between the wing and a cream pillar: upright bars with spear tops, and a rail
+    // at the top and the bottom
+    const gateLeaf = [];
+    for (let u = 2.6; u < 6.9; u += 0.22) gateLeaf.push(F.P(u, 0.04));
+    const leafBars = new THREE.InstancedMesh(new THREE.BoxGeometry(0.035, 3.2, 0.035), iron, gateLeaf.length);
+    const spears = new THREE.InstancedMesh(new THREE.ConeGeometry(0.06, 0.24, 4), iron, gateLeaf.length);
+    gateLeaf.forEach(([x, z], i) => {
+      m4.makeTranslation(x, 1.6, z); leafBars.setMatrixAt(i, m4);
+      m4.makeTranslation(x, 3.32, z); spears.setMatrixAt(i, m4);
+    });
+    scene.add(leafBars, spears);
+    F.box(2.4, 6.9, 0.0, 0.08, 3.2, 3.28, iron);   // top rail
+    F.box(2.4, 6.9, 0.0, 0.08, 0.0, 0.08, iron);   // bottom rail, on the ground
+    F.box(6.9, 7.6, -0.3, 0.8, 0, 4.2, cream);      // cream pillars at the ends of the gate
+    F.box(-7.6, -6.9, -0.3, 0.8, 0, 4.2, cream);
+    // the red and white barrier across the drive in front of the gate, on two posts
+    const stripes = document.createElement('canvas');
+    stripes.width = 128; stripes.height = 16;
+    const sc = stripes.getContext('2d');
+    sc.fillStyle = '#d92b1f'; sc.fillRect(0, 0, 64, 16);
+    sc.fillStyle = '#f4f4f0'; sc.fillRect(64, 0, 64, 16);
+    const stripeTex = new THREE.CanvasTexture(stripes);
+    stripeTex.colorSpace = THREE.SRGBColorSpace;
+    stripeTex.wrapS = stripeTex.wrapT = THREE.RepeatWrapping;
+    stripeTex.repeat.set(9, 1);
+    F.box(-9, 9, -2.3, -2.1, 0.95, 1.07, new THREE.MeshStandardMaterial({ map: stripeTex, roughness: 0.6 }));
+    F.box(-9.3, -8.9, -2.4, -2.0, 0, 1.1, iron);
+    F.box(8.9, 9.3, -2.4, -2.0, 0, 1.1, iron);
+    // yellow bollards on the road side, two each side of the passage
+    const bollGeo = new THREE.CylinderGeometry(0.16, 0.16, 0.9, 10);
+    for (const u of [-8.8, -7.6, 7.6, 8.8]) {
+      const [x, z] = F.P(u, -1.4);
+      const b = new THREE.Mesh(bollGeo, bollardMat);
+      b.position.set(x, 0.45, z); b.castShadow = true; scene.add(b);
+    }
+    // palms: one on the road side on the left, and two inside on the right, as in the photo
+    palm(...F.P(-13, -3.5), 7.2); palm(...F.P(11, 4.5), 8.2); palm(...F.P(16, 6.5), 7.6);
+  };
+  for (const g of GATES) dressGate(g);
 
   // ---- column i1 (west): the commercial strip along the north, and the rest is generic (below)
   {   // the commercial strip: an 18 m block with a band of dark glass
@@ -403,8 +522,9 @@ export function buildSociety(scene, C) {
     boxAt(tx - 2, tx + 2, 0, 1.5, tz - 2, tz + 2, playRed);
     boxAt(tx - 2.4, tx + 2.4, 1.5, 1.7, tz - 2.4, tz + 2.4, playBlue);
     boxAt(tx - 0.8, tx + 0.8, 0, 1.7, tz - 2.5, tz - 2.3, playYellow);
-    const slide = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.08, 0.8), playYellow);
-    slide.position.set(tx + 3.6, 0.85, tz); slide.rotation.z = -0.42; slide.castShadow = true; scene.add(slide);
+    // the slide runs from the platform's edge (1.6 m) down to the ground 3.2 m out
+    const slide = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(3.2, 1.6), 0.08, 0.8), playYellow);
+    slide.position.set(tx + 3.8, 0.8, tz); slide.rotation.z = -Math.atan2(1.6, 3.2); slide.castShadow = true; scene.add(slide);
     playSet(b.x1 - 9, b.z0 + 12);
     tree(b.x0 + 4, b.z1 - 4); tree(b.x1 - 4, b.z1 - 4);
     lamp(b.x1 - 2, b.z1 - 2);
@@ -713,6 +833,11 @@ export function buildSociety(scene, C) {
   const laidOut = new Set(['1,0', '2,0', '3,0', '2,10', '2,4', '3,2', '3,4', '4,0', '1,10', '4,7', '2,9', '4,9', '5,0', '5,9', '5,8', '1,5', '2,5', '1,6', '2,6', '3,5', '3,6']);
   for (const [i, j] of SOCIETY_BLOCKS) {
     if (laidOut.has(`${i},${j}`)) continue;
+    if (i === 1 && j === 1) {   // the two towers either side of the Carnesia gate, as in the photo: tall, close and cream
+      tower(78, 96, -51, -39, 28 * 3.1, { floors: 28, tone: 0xf3e9d4 });   // north of the gate passage (z -37 to -23)
+      tower(78, 96, -21, -9, 28 * 3.1, { floors: 28, tone: 0xf3e9d4 });    // south of it
+      continue;
+    }
     const b = block(i, j);
     const p = paeoniaAt(i, j);
     if (p || carnesiaAt(i, j)) {

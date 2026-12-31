@@ -2,6 +2,7 @@
 // Each picture is drawn on a canvas here, so the game ships no image files. The pictures are light grey or white,
 // so the material's own colour still sets the hue. The texture only adds weave, grain, shine and spokes.
 import * as THREE from 'three';
+import { realMaps } from './realmat.js';
 
 const cache = {};
 function canvasTexture(key, size, paint, rx, ry) {
@@ -210,9 +211,10 @@ export function lensGlow() {
 // The kind comes from the material's own colour and finish (kindOf), so buildings, roads, grass, trees, props,
 // people and cars all get the channels. Unlit parts (signs, beams, the lamp lens) keep their look.
 const KINDS = {
-  stone:   { S: 128, rep: 5, strength: 1.4,  dots: [900, 2, 7, 31],   rough: [200, 255], metal: [255, 255] },   // concrete, brick, plaster, asphalt, paving
+  stone:   { rep: 5, real: true },   // concrete, brick, plaster, asphalt, kerbs: cement with pores, aggregate and stains (realmat.js)
+  tile:    { rep: 3, real: true },   // paving slabs with joints: the materials tagged userData.surface = 'tile' (realmat.js)
   paint:   { S: 128, rep: 3, strength: 0.6,  dots: [1400, 3, 8, 11],  rough: [215, 255], metal: [255, 255] },   // painted and glossy surfaces
-  metal:   { S: 128, rep: 2, strength: 0.25, dots: [500, 1, 3, 7],    rough: [150, 255], metal: [235, 255] },   // steel, chrome, bare metal
+  metal:   { rep: 2, real: true },   // steel, iron, chrome: brushed, with rust in patches (realmat.js)
   glass:   { S: 128, rep: 2, strength: 0.15, dots: [200, 6, 14, 5],   rough: [255, 255], metal: [255, 255] },   // glass, water, lamp lenses
   foliage: { S: 128, rep: 4, strength: 0.9,  dots: [700, 2, 5, 19],   rough: [230, 255], metal: [255, 255] },   // leaves, hedges, grass
   wood:    { S: 128, rep: 2, strength: 1.2,  grain: true,             rough: [220, 255], metal: [255, 255] },   // timber, bark, doors
@@ -264,6 +266,7 @@ function ormPicture(kind) {
 }
 function kindMaps(kind) {
   const k = KINDS[kind];
+  if (k.real) return realMaps(kind, k.rep);      // { albedo, normal, orm } from realmat.js
   return {
     normal: dataTexture(`pbr-n-${kind}`, k.rep, k.rep, () => normalPicture(k.S, kindHeights(kind), k.strength)),
     orm: dataTexture(`pbr-o-${kind}`, k.rep, k.rep, () => ormPicture(kind)),
@@ -272,6 +275,7 @@ function kindMaps(kind) {
 // what a material is made of, from its own colour and finish (colours here are linear)
 function kindOf(m) {
   const c = m.color, lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+  if (m.userData.surface === 'tile') return 'tile';    // paving, tagged where the material is made
   if (m.metalness >= 0.4) return 'metal';
   if (m.emissive && m.emissive.getHex() !== 0) return 'glass';       // lit parts stay smooth
   if (m.transparent || m.opacity < 1 || m.roughness <= 0.12) return 'glass';   // glass, water, mirrors
@@ -293,6 +297,7 @@ export function applyPbr(root) {
       m.normalMap = maps.normal;
       m.roughnessMap = maps.orm;
       m.metalnessMap = maps.orm;
+      if (maps.albedo && !m.map && !m.vertexColors) m.map = maps.albedo;   // colour variation, multiplied into the material's own colour
       m.needsUpdate = true;
     }
   });

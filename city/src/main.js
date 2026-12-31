@@ -22,6 +22,7 @@ import { WATER_TIME, updateWater } from './water.js';
 import { updateGrass } from './grass.js';
 import { initDrive, steerTowards, carMotion, resetRide, driveHud } from './driving.js';
 import { initCarFx, updateCarFx, shakeOffset } from './carfx.js';
+import { createWeather, LABEL } from './weather.js';
 
 const $ = (id) => document.getElementById(id);
 const WALK = 4.2, RUN = 7.6;
@@ -74,6 +75,9 @@ buildSkyline(scene);                                    // the distant towers be
 const L = createLighting(scene, renderer, skyDome, LIGHT);   // the sun, the sky colours, the day and night cycle
 applyPbr(scene);                                         // bumps, roughness and metal on every lit surface (surfaces.js)
 tuneMaterials(scene);                                    // how much each material reflects (before people and cars)
+// the weather: clouds, fog, sun, rain, wet ground and lightning, changing by itself (weather.js). Made after the
+// materials are tuned, so the wet ground scales from their final roughness.
+const weather = createWeather(scene, L, LIGHT, { onChange: (n) => say(LABEL[n], 2.2) });
 buildContactShade(scene, solids);                        // the contact shade: the feet, walls and corners of the solids (contact.js)
 const people = createPeople(scene, FACES, NAMES);
 // your own body: your photo on the head, hidden while you drive
@@ -443,6 +447,7 @@ function frame(now) {
   else takeLook();                       // drop look drags made on the menu or the map
   placeCamera();
   const simDt = running && !fullMap.isOpen() ? dt : 0;
+  weather.update(simDt, camera.position);   // the weather eases on, the lightning strikes, and the rain falls round the camera
   const drivingNow = P.inCar && P.dead <= 0 ? P.inCar : null;
   updateCarFx(simDt, drivingNow);          // the tyre smoke, the squeal and the view at speed (carfx.js)
   if (drivingNow) driveHud(drivingNow);    // the gauge, gear, revs and wheel (driving.js)
@@ -515,7 +520,7 @@ window.city = {
     };
   },
   debug: {
-    P, cam, cars, people, trees, renderer, lighting: L, groundY,
+    P, cam, cars, people, trees, renderer, lighting: L, groundY, weather,
     setHour(h) { L.setHour(h); },
     signs: world.signs,
     setStars(n) { stars = n; lastCrime = T; },

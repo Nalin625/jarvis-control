@@ -94,11 +94,16 @@ export function buildPuddles(scene, spots) {
     if ((tick++ & 1) === 0 && now - last >= 1000 / 15) { last = now; redraw.call(this, renderer, s, camera); }
   };
 
+  // the puddles and their mirror show at night and in rain: night (0 to 1) and wet (0 to 1) each set how much
+  let night = 0, wet = 0;
+  const showPuddles = () => {
+    refl.visible = Math.max(night, wet) > 0.02;
+    refl.material.uniforms.opacity.value = Math.max(0.75 * night, 0.5 * wet);
+  };
   return {
-    // k: 0 by day, 1 at night. By day the puddles and the mirror are not drawn at all.
-    setNight(k) {
-      refl.visible = k > 0.02;
-      refl.material.uniforms.opacity.value = 0.75 * k;
-    },
+    // k: 0 by day, 1 at night. By day (and dry) the puddles and the mirror are not drawn at all.
+    setNight(k) { night = k; showPuddles(); },
+    // w: 0 dry to 1 soaked (weather.js): the puddles show, and reflect the grey sky, in rain
+    setWet(w) { wet = w; showPuddles(); },
   };
 }

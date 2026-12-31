@@ -3,6 +3,7 @@
 // recessed entrance with a canopy, pilasters, and fire escapes. world.js picks a type for each building in its block
 // loop. Everything is built from boxes and cylinders, so it adds to the existing collisions and shadows the same way.
 import * as THREE from 'three';
+import { brickMaps } from './realmat.js';
 import { facadeBox } from './facade.js';
 
 // The walls of a building drawn by its group, with real windows (facade.js). The group's frame is the lot's.
@@ -48,8 +49,18 @@ function rng(seed) {
 }
 
 // A box between absolute extents: x0..x1, y0..y1 (height), z0..z1.
+// a unit cube whose UVs are in metres, so a tile of `tile` metres repeats at its true size on every face
+function tiledBox(tile, dx, dy, dz) {
+  const g = new THREE.BoxGeometry(1, 1, 1), uv = g.attributes.uv;
+  // BoxGeometry's faces in order: +x, -x, +y, -y, +z, -z, four corners each
+  const su = [dz, dz, dx, dx, dx, dx], sv = [dy, dy, dz, dz, dy, dy];
+  for (let f = 0; f < 6; f++) for (let k = 4 * f; k < 4 * f + 4; k++) {
+    uv.setXY(k, (uv.getX(k) * su[f]) / tile, (uv.getY(k) * sv[f]) / tile);
+  }
+  return g;
+}
 function box(scene, x0, x1, z0, z1, y0, y1, mat, shadow = true) {
-  const m = new THREE.Mesh(BOX, mat);
+  const m = new THREE.Mesh(mat.userData.tileM ? tiledBox(mat.userData.tileM, x1 - x0, y1 - y0, z1 - z0) : BOX, mat);
   m.scale.set(x1 - x0, y1 - y0, z1 - z0);
   m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
   m.castShadow = shadow;
@@ -67,30 +78,13 @@ function cyl(scene, x, z, y0, y1, r, mat) {
 }
 
 // Textures, drawn once.
-// Brick: 2.4 m square, courses 8 px high, with grime running down from the top.
-function brickTex() {
-  const S = 256, c = document.createElement('canvas');
-  c.width = c.height = S;
-  const g = c.getContext('2d'), r = rng(11);
-  g.fillStyle = '#b9b2a6';
-  g.fillRect(0, 0, S, S);
-  for (let row = 0; row * 8 < S; row++) {
-    const off = row % 2 ? 11 : 0;
-    for (let x = -off; x < S; x += 23) {
-      const v = r();
-      g.fillStyle = `rgb(${Math.round(150 + v * 40)},${Math.round(70 + v * 20)},${Math.round(52 + v * 14)})`;
-      g.fillRect(x + 1, row * 8 + 1, 21, 6);
-    }
-  }
-  for (let i = 0; i < 30; i++) {
-    const x = r() * S, w = 4 + r() * 10;
-    const grd = g.createLinearGradient(0, 0, 0, S);
-    grd.addColorStop(0, 'rgba(40,36,30,0.18)');
-    grd.addColorStop(1, 'rgba(40,36,30,0)');
-    g.fillStyle = grd;
-    g.fillRect(x, 0, w, S);
-  }
-  return canvasTex(c);
+// Brick walls: real brick courses from realmat.js, on a 2.4 m tile. box() gives these walls UVs in metres (tiledBox).
+const BRICK_TILE = 2.4;
+function brickMaterial() {
+  const b = brickMaps();
+  const m = new THREE.MeshStandardMaterial({ map: b.albedo, normalMap: b.normal, roughnessMap: b.orm, roughness: 1 });
+  m.userData.tileM = BRICK_TILE;
+  return m;
 }
 
 // Glass curtain wall: one bay per tile, 1.5 m wide and 3.2 m high (a floor), with a spandrel panel at the bottom.
@@ -168,7 +162,7 @@ function oldPlasterTex() {
 // The shared materials for the types below, made once.
 export function makeArchMaterials(facade) {
   return {
-    brick: new THREE.MeshStandardMaterial({ map: brickTex(), roughness: 0.9 }),
+    brick: brickMaterial(),
     glass: new THREE.MeshStandardMaterial({ map: glassTex(), roughness: 0.25, metalness: 0.2 }),
     corrugated: new THREE.MeshStandardMaterial({ map: corrugatedTex(), roughness: 0.55, metalness: 0.35 }),
     oldPlaster: new THREE.MeshStandardMaterial({ map: oldPlasterTex(), roughness: 0.95 }),

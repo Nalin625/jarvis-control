@@ -106,6 +106,37 @@ export function click(up) {
 }
 
 // ---- the looping sounds -------------------------------------------------------------------------
+// rain on the roofs and the road: quiet noise through a low filter, fading with the rain (weather.js)
+let rainNodes = null;
+export function rain(amount) {
+  const c = audio();
+  if (!c) return;
+  if (!rainNodes) {
+    const src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    src.buffer = noise; src.loop = true;
+    f.type = 'lowpass'; f.frequency.value = 1600;
+    g.gain.value = 0;
+    src.connect(f); f.connect(g); g.connect(out);
+    src.start();
+    rainNodes = { g };
+  }
+  rainNodes.g.gain.setTargetAtTime(0.06 * amount, c.currentTime, 0.4);
+}
+// thunder: a long low rumble, which the weather plays a second or two after each flash
+export function thunder(vol = 1) {
+  const c = audio();
+  if (!c) return;
+  const t = c.currentTime;
+  const src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+  src.buffer = noise; src.loop = true;
+  f.type = 'lowpass'; f.frequency.value = 170;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.55 * vol, t + 0.08);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 2.8);
+  src.connect(f); f.connect(g); g.connect(out);
+  src.start(t, Math.random() * 0.3);
+  src.stop(t + 3);
+}
 // the police siren: a wave that sweeps up and down while there is a wanted level
 export function siren(on) {
   const c = audio();

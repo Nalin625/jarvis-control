@@ -1,8 +1,9 @@
 // The sky: one dome round the player, drawn by a shader. It has a zenith-to-horizon gradient that matches the fog,
-// a sun disc with a soft glow, a warm band at dusk and dawn, drifting clouds made from noise (lit on the sun side and
-// darker underneath), and stars at night. Lighting tells it the sun direction, the day and dusk amounts and the fog
-// colour every frame, so it follows the day and night cycle. The dome moves with the camera (main.js), so it never
-// reaches the far plane.
+// a sun disc with a soft glow, a warm band at dusk and dawn, clouds made from noise (warped so they are not round blobs,
+// lit on the sun side with a cheap self-shadow towards the sun, and slate grey under heavy weather), and stars at night.
+// Lighting tells it the sun direction, the day and dusk amounts and the fog colour every frame, and the weather (weather.js)
+// tells it how much cloud there is, how grey it is and when lightning lights it. The dome moves with the camera (main.js),
+// so it never reaches the far plane.
 import * as THREE from 'three';
 
 const DOME_RADIUS = 900;
@@ -48,6 +49,8 @@ uniform float uWarm;
 uniform float uSunVis;
 uniform float uTime;
 uniform float uCover;
+uniform float uOver;
+uniform float uFlash;
 uniform vec3 uGlow;
 uniform float uGlowStrength;
 uniform float uBand;
@@ -67,6 +70,15 @@ float noise(vec2 p) {
 float fbm(vec2 p) {
   float v = 0.0, a = 0.5;
   for (int i = 0; i < 5; i++) {
+    v += a * noise(p);
+    p = p * 2.03 + vec2(17.1, 9.2);
+    a *= 0.5;
+  }
+  return v;
+}
+float fbm3(vec2 p) {
+  float v = 0.0, a = 0.5;
+  for (int i = 0; i < 3; i++) {
     v += a * noise(p);
     p = p * 2.03 + vec2(17.1, 9.2);
     a *= 0.5;
@@ -98,22 +110,35 @@ void main() {
   float band = uWarm * pow(sd, 2.5) * (1.0 - smoothstep(0.0, 0.4, y));
   col = mix(col, uSunCol * 0.9 + vec3(0.18, 0.05, 0.0), band * uBand);
 
-  // clouds: noise projected onto a plane above the player, drifting slowly with the wind
+  // grey weather: the sky loses its blue and goes to a flat grey, darker when the weather is heavy
+  float lum = dot(col, vec3(0.299, 0.587, 0.114));
+  col = mix(col, vec3(lum) * vec3(0.93, 0.96, 1.0) * (0.35 + 0.65 * uDay) * (1.0 - 0.3 * uOver), uOver * 0.5);
+  // lightning lights the whole sky for a moment
+  col += vec3(0.5, 0.56, 0.72) * uFlash * 0.3;
+
+  // clouds: noise projected onto a plane above the player, drifting with the wind. The shape is pushed about by slow
+  // noise, and each part is darker where more cloud lies between it and the sun.
   if (y > 0.0) {
     vec2 uv = d.xz / (y + 0.12) * 1.25 + uTime * vec2(0.012, 0.005);
-    float dens = fbm(uv);
-    float cl = smoothstep(uCover, uCover + 0.2, dens) * smoothstep(0.015, 0.2, y);
-    float edge = clamp((dens - uCover) * 3.2, 0.0, 1.0);          // thin edges catch more light
-    vec3 cLit = mix(uCloudShade, uCloudLit, clamp(0.5 + 0.4 * edge + 0.3 * sd, 0.0, 1.0));
-    cLit = mix(cLit, uGlow * 1.1, uWarm * sd * sd * 0.6);      // at sunset the clouds by the sun take its gold
+    vec2 warp = vec2(noise(uv * 0.9 + vec2(3.1, 1.7)), noise(uv * 0.9 + vec2(7.7, 5.3))) - 0.5;
+    vec2 q = uv + warp * 0.6;
+    float dens = fbm(q);
+    float cl = smoothstep(uCover, uCover + 0.22, dens) * smoothstep(0.015, 0.2, y);
+    float toSun = fbm3(q + uSunDir.xz / max(uSunDir.y, 0.25) * 0.2);
+    float shade = clamp(0.5 + (dens - toSun) * 3.0, 0.0, 1.0);
+    float edge = clamp((dens - uCover) * 3.2, 0.0, 1.0);             // thin edges catch more light
+    vec3 cLit = mix(uCloudShade, uCloudLit, clamp(0.3 + 0.5 * shade + 0.25 * edge + 0.3 * sd, 0.0, 1.0));
+    cLit = mix(cLit, uGlow * 1.1, uWarm * sd * sd * 0.6);           // at sunset the clouds by the sun take its gold
+    cLit = mix(cLit, vec3(0.3, 0.33, 0.37) * (0.25 + 0.75 * uDay) * (1.0 - 0.35 * uOver), uOver * 0.6 * (1.0 - 0.5 * shade));   // heavy cloud goes slate, darker in a storm
+    cLit += vec3(0.6, 0.66, 0.82) * uFlash * (0.4 + cl);            // the flash lights the cloud from inside
     col = mix(col, cLit, cl * 0.94);
   }
 
   // below the horizon, the far ground (the terrain covers the rest of the view)
   col = mix(col, uGround, 1.0 - smoothstep(-0.04, 0.01, y));
 
-  // stars come out as the sun goes down
-  col += vec3(0.82, 0.88, 1.0) * stars(d) * uNight * smoothstep(0.05, 0.3, y);
+  // stars come out as the sun goes down, unless the cloud hides them
+  col += vec3(0.82, 0.88, 1.0) * stars(d) * uNight * (1.0 - uOver) * smoothstep(0.05, 0.3, y);
 
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
@@ -135,6 +160,8 @@ export function createSky(scene) {
     uSunVis: { value: 1 },
     uTime: { value: 0 },
     uCover: { value: 0.5 },
+    uOver: { value: 0 },
+    uFlash: { value: 0 },
     uGlow: { value: new THREE.Color(DUSK.glow) },
     uGlowStrength: { value: DUSK.glowStrength },
     uBand: { value: DUSK.band },
@@ -154,6 +181,7 @@ export function createSky(scene) {
   envCam.layers.set(1);
   scene.add(envCam);
   let envTimer = 0;
+  let sunBase = 1;     // the sun disc's visibility from the sun's height alone (the weather scales it in setWeather)
 
   // colours for each part of the day (linear values, set through THREE.Color)
   const dayZ = new THREE.Color(0x2c6fc2), duskZ = new THREE.Color(DUSK.zenith), nightZ = new THREE.Color(0x0b1224);
@@ -178,13 +206,22 @@ export function createSky(scene) {
       u.uDay.value = dayAmt;
       u.uNight.value = nightAmt;
       u.uWarm.value = dusk;
-      u.uSunVis.value = clamp01((e + 0.03) / 0.06);               // the disc fades out as the sun sets
+      sunBase = clamp01((e + 0.03) / 0.06);                       // the disc fades out as the sun sets
+      u.uSunVis.value = sunBase;
       if (sunColor) u.uSunCol.value.copy(sunColor);
       u.uZenith.value.copy(nightZ).lerp(dayZ, dayAmt).lerp(duskZ, dusk * DUSK.zenithMix);
       if (fogColor) u.uHorizon.value.copy(fogColor).lerp(duskH, dusk * DUSK.horizonMix);
       u.uGround.value.copy(nightG).lerp(dayG, dayAmt);
       u.uCloudLit.value.copy(nightCL).lerp(dayCL, dayAmt).lerp(duskCL, dusk * DUSK.cloudMix);
       u.uCloudShade.value.copy(nightCS).lerp(dayCS, dayAmt).lerp(duskCS, dusk * DUSK.cloudShadeMix);
+    },
+    // the weather, after setLight: p.cover (0 clear to 1 covered), p.overcast (how grey), p.sun (how much sun gets
+    // through), p.flash (lightning, 0 to about 1)
+    setWeather(p) {
+      uniforms.uCover.value = 0.62 - 0.36 * p.cover;
+      uniforms.uOver.value = p.overcast;
+      uniforms.uSunVis.value = sunBase * p.sun;
+      uniforms.uFlash.value = p.flash;
     },
     // real seconds, for the clouds' drift
     tick(dt) { uniforms.uTime.value += dt; },

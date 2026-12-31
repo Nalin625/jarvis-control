@@ -6,7 +6,7 @@ import { buildLayout, groundY, HOSPITAL, SPAWN, SOCIETY_START, INSET } from './l
 import { buildRoadNetwork, roadFootprints } from './roadnet.js';
 import { buildFlora } from './flora.js';
 import { buildBlobShadows } from './contact.js';
-import { buildGroundWear, buildStreetClutter, buildRooftopClutter } from './detail.js';
+import { buildGroundWear, buildStreetClutter, buildRooftopClutter, buildContactShadows } from './detail.js';
 import { makeArchMaterials, buildType } from './architecture.js';
 import { makeFacadeStyles, facadeBox, FLOOR, makeWalls } from './facade.js';
 import { buildSociety } from './society.js';
@@ -163,7 +163,8 @@ export function buildWorld(scene) {
   // the ground, the roads and what goes with them
   buildTerrain(scene, ground);
   const net = buildRoadNetwork(scene, L, { asphalt: road, kerb: kerbMat, paint, zebra: zebraMat });
-  buildGroundWear(scene, L);                       // grime at the kerbs, repair patches, paving slabs (detail.js)
+  buildGroundWear(scene, L);
+  buildContactShadows(scene, L);                   // dark ground where the walls meet it (detail.js)                       // grime at the kerbs, repair patches, paving slabs (detail.js)
 
   // street lamps at the junctions: a pole and a lamp head, one instanced mesh each
   const lampPts = net.lampSpots.filter(([x, z]) => L.inside(x, z, 0));

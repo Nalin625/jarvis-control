@@ -76,8 +76,8 @@ function asphaltPaint(g, gr) {
     oil.push([x, y, rad]);
     blotch(g, x, y, rad, [22, 24, 28], 0.5);   // oil
   }
-  for (let i = 0; i < 9000; i++) {
-    const v = 60 + r() * 90, rad = 1 + r() * 3;
+  for (let i = 0; i < 3500; i++) {                 // finer, fewer stones: a grit, not spots
+    const v = 70 + r() * 45, rad = 0.8 + r() * 1.6;
     g.fillStyle = `rgb(${v},${v},${v})`;
     wrapped(r() * S, r() * S, rad, (x, y) => { g.beginPath(); g.arc(x, y, rad, 0, Math.PI * 2); g.fill(); });
   }

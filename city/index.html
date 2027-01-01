@@ -9,6 +9,8 @@
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); font-family: monospace; color: #e6f7ff; touch-action: none; }
   #gl { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+  /* a soft darkening at the edges of the picture: a gradient, so it costs no extra pass on the GPU */
+  #vignette { position: fixed; inset: 0; z-index: 2; pointer-events: none; background: radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0) 58%, rgba(0,0,0,0.34) 100%); }
   #look { position: fixed; inset: 0; z-index: 1; }
   #hud { position: fixed; inset: 0; z-index: 3; pointer-events: none; }
   .hidden { display: none !important; }
@@ -168,6 +170,7 @@
 </head>
 <body>
 <canvas id="gl"></canvas>
+<div id="vignette"></div>
 <div id="speedfx"></div>
 <div id="look"></div>
 <div id="hud" class="hidden">

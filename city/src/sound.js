@@ -100,6 +100,18 @@ export function crash() {
   burst(700, 0.45, 0.6);
   tone('sine', 90, 30, 0.35, 0.6);
 }
+// a footstep on the pavement: a soft thud, a little heavier when running
+export function step(run) {
+  burst(run ? 900 : 650, 0.05, run ? 0.16 : 0.12);
+}
+export function jump() {
+  tone('sine', 220, 330, 0.1, 0.12);
+}
+// the landing: heavier the harder the fall (hit is 0 to 1)
+export function land(hit) {
+  burst(320, 0.12, 0.08 + 0.25 * hit);
+  tone('sine', 110, 55, 0.14, 0.08 + 0.25 * hit);
+}
 // a short click for getting in (up) or out (down) of a car
 export function click(up) {
   tone('square', up ? 520 : 780, up ? 780 : 520, 0.06, 0.1);

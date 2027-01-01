@@ -104,6 +104,7 @@ let camInside = false;              // the camera is so close (looking up) that 
 let fpsFrames = 0, fpsTime = 0;     // the frame rate, counted over half a second
 let running = false, T = 0, stars = 0, lastCrime = -99, lastWitness = -99, feedTimer = 0;
 let bannerTimer = 0, lastDecay = 0;
+let kick = 0, landDip = 0, stepDist = 0, walkAmt = 0, flashT = 0;   // the feel: the recoil, the landing, the steps, the walk, the muzzle flash
 const minimap = makeMinimap($('minimap'));
 // The whole city (map.js): opened by the MAP button or a double tap on the minimap. A tapped spot is teleported to.
 const openFullMap = () => { if (running && !fullMap.isOpen()) fullMap.open(P); };
@@ -125,6 +126,23 @@ const tracerGeo = new THREE.BufferGeometry();
 const tracer = new THREE.Line(tracerGeo, new THREE.LineBasicMaterial({ color: 0xfff1a0 }));
 tracer.visible = false;
 scene.add(tracer);
+// the muzzle flash: a soft yellow burst at the gun's end for a moment after each shot (fire() places it)
+function flashTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grd.addColorStop(0, 'rgba(255,255,255,1)');
+  grd.addColorStop(0.35, 'rgba(255,255,255,0.6)');
+  grd.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: flashTexture(), color: 0xffe7a0, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+flash.scale.set(0.9, 0.9, 1);
+flash.visible = false;
+scene.add(flash);
 
 const fwdOf = (yaw) => [Math.sin(yaw), Math.cos(yaw)];
 const rightOf = (yaw) => [-Math.cos(yaw), Math.sin(yaw)];
@@ -176,6 +194,9 @@ function fire() {
   const dx = fx * cp, dy = -sp, dz = fz * cp;
   const oy = groundY(P.x, P.z) + (P.inCar ? 1.2 : 1.45);
   const ox = P.x, oz = P.z;
+  flash.position.set(ox + dx * 0.9, oy + dy * 0.9, oz + dz * 0.9);   // the muzzle flash, for a moment
+  flash.visible = true; flashT = 0.06;
+  kick = 1;                                                           // the recoil
   const wall = wallDistance(ox, oz, dx, dz, SHOT_RANGE);
   const hit = people.shoot(ox, oy, oz, dx, dy, dz, Math.min(SHOT_RANGE, wall));
   showTracer(ox, oy, oz, dx, dy, dz, hit ? hit.dist : Math.min(SHOT_RANGE, wall));
@@ -246,6 +267,9 @@ function getOut() {
 function step(dt) {
   L.tick(dt);                 // the clock moves on: sun, sky and lamps follow it
   T += dt;
+  kick *= Math.max(0, 1 - dt * 12);          // the recoil settles
+  landDip *= Math.max(0, 1 - dt * 9);        // the landing dip settles
+  if (flashT > 0) { flashT -= dt; if (flashT <= 0) flash.visible = false; }
   if (take('phone')) phone.toggle();
   const i = input();
   const look = takeLook();
@@ -280,12 +304,23 @@ function step(dt) {
       const sp = (i.run ? RUN : WALK) * mag * dt;
       P.x += (wx / len) * sp; P.z += (wz / len) * sp;
       P.h = turnTo(P.h, Math.atan2(wx, wz), 12 * dt);
+      if (P.y === 0) {
+        stepDist += sp;
+        const stride = i.run ? 2.6 : 1.9;      // metres per footstep
+        if (stepDist >= stride) { stepDist -= stride; sfx.step(!!i.run); }
+      }
     }
     if (mag > 0.05) P.phase = (P.phase || 0) + dt * (i.run ? 14 : 9);
-    if (take('jump') && P.y <= 0) P.vy = 7;
+    walkAmt += ((mag > 0.05 && P.y === 0 ? 1 : 0) - walkAmt) * Math.min(1, dt * 8);
+    if (take('jump') && P.y <= 0) { P.vy = 7; sfx.jump(); }
+    const wasAir = P.y > 0;
     P.vy -= 20 * dt;
+    const fallSpeed = -P.vy;
     P.y = Math.max(0, P.y + P.vy * dt);
-    if (P.y === 0) P.vy = 0;
+    if (P.y === 0) {
+      P.vy = 0;
+      if (wasAir) { const hit = Math.min(1, fallSpeed / 10); landDip = 0.03 + 0.09 * hit; sfx.land(hit); }
+    }
     pushOut(P, 0.4, groundY(P.x, P.z) + P.y);
     if (take('act')) {
       const c = nearestCar(4.5);
@@ -374,7 +409,8 @@ function placeCamera() {
   const c = P.inCar;
   const tx = P.x, tz = P.z, ty = groundY(tx, tz) + (c ? 1.2 : P.y + 1.6);
   const dist = c ? 9 : 5.2;
-  const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+  // the recoil lifts the view for a moment (visual only: the aim itself does not change)
+  const cp = Math.cos(cam.pitch - kick * 0.03), sp = Math.sin(cam.pitch - kick * 0.03);
   const [fx, fz] = fwdOf(cam.yaw);
   // The camera hangs back from the eye along the view direction (the one a shot takes). Looking up, it slides in
   // until it sits at the eye (by a pitch of about -0.9), so the sky is seen from the player's own point of view. In a
@@ -384,10 +420,16 @@ function placeCamera() {
   const ex = tx, ey = ty + 0.4, ez = tz;
   const cx = ex - fx * cp * d, cz = ez - fz * cp * d;
   const floor = groundY(tx, tz) + 0.35 + (c ? 1.65 * up : 0);
-  const cy = Math.max(floor, ey + sp * d);
+  const cy = Math.max(floor, ey + sp * d) - landDip;
   camera.position.set(cx, cy, cz);
   const so = shakeOffset(performance.now() / 1000);   // a jolt after a hit, and a rumble at speed (carfx.js)
   camera.position.x += so[0]; camera.position.y += so[1]; camera.position.z += so[2];
+  // on foot: a small bob with each step, and a sway to each side (none in a car, or standing still)
+  const onFoot = P.inCar || P.dead > 0 ? 0 : walkAmt, ph = P.phase || 0;
+  const [brx, brz] = rightOf(cam.yaw);
+  const sway = Math.cos(ph) * 0.02 * onFoot;
+  camera.position.x += brx * sway; camera.position.z += brz * sway;
+  camera.position.y += Math.sin(ph * 2) * 0.035 * onFoot;
   camera.lookAt(cx + fx * cp, cy - sp, cz + fz * cp);
   camInside = !c && d < 1.2;
   // the sun and the sky follow you, so shadows stay around you
@@ -475,7 +517,7 @@ function frame(now) {
   playerHuman.setVisible(!P.inCar && P.dead <= 0 && !camInside);
   playerHuman.group.position.set(P.x, groundY(P.x, P.z) + P.y, P.z);
   playerHuman.group.rotation.y = P.h;
-  playerHuman.play(P.y === 0 ? moved : 0);
+  playerHuman.play(moved, P.y > 0);
   playerHuman.update(dt);
 }
 let lastNow = performance.now();

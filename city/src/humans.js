@@ -187,12 +187,26 @@ export function makeHuman(look, photo, scene, scale = [1, 1, 1]) {
   return {
     group, body, hair, mixer,
     // walking at `speed` metres a second (0 standing still): the right motion, played at the right pace
-    play(speed) {
+    play(speed, airborne = false) {
+      if (airborne) {
+        // in the air: hold a stride from the run (frozen a quarter of the way round its cycle), with the legs apart
+        const r = actions.run || (actions.run = mixer.clipAction(clip('run')));
+        if (currentName !== 'air') {
+          r.setLoop(THREE.LoopRepeat, Infinity);
+          if (current && current !== r) current.fadeOut(0.12);
+          r.reset().fadeIn(0.12).play();
+          current = r;
+          currentName = 'air';
+        }
+        r.time = r.getClip().duration * 0.25;
+        r.timeScale = 0;
+        return;
+      }
       const m = motionFor(speed);
       if (m.name !== currentName) {
         const a = actions[m.name] || (actions[m.name] = mixer.clipAction(clip(m.name)));
         a.setLoop(THREE.LoopRepeat, Infinity);
-        if (current) current.fadeOut(0.25);
+        if (current && current !== a) current.fadeOut(0.25);
         a.reset().fadeIn(0.25).play();
         current = a;
         currentName = m.name;

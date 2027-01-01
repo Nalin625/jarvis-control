@@ -21,7 +21,8 @@ import { applyPbr } from './surfaces.js';
 import { WATER_TIME, updateWater } from './water.js';
 import { updateGrass } from './grass.js';
 import { initDrive, steerTowards, carMotion, resetRide, driveHud } from './driving.js';
-import { initCarFx, updateCarFx, shakeOffset } from './carfx.js';
+import { initCarFx, updateCarFx, shakeOffset, updateBrakeGlow } from './carfx.js';
+import { initImpacts, impact as bulletImpact, ejectCasing, updateImpacts } from './impacts.js';
 import { createWeather, LABEL } from './weather.js';
 
 const $ = (id) => document.getElementById(id);
@@ -61,7 +62,8 @@ const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
 camera.layers.enable(1);                              // the sky is on layer 1 (see sky.js)
 const motion = createMotionBlur(renderer, scene, camera);
 initDrive();                                 // the car's controls, gauge and wheel (driving.js)
-initCarFx(scene, renderer, camera);          // tyre smoke, squeal, the view at speed, and shake (carfx.js)   // the motion blur for fast driving (motionblur.js)
+initCarFx(scene, renderer, camera);          // tyre smoke, squeal, the view at speed, and shake (carfx.js)
+initImpacts(scene);                          // sparks and dust where a shot lands, and the brass from the gun (impacts.js)   // the motion blur for fast driving (motionblur.js)
 function resize() {
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   motion.setSize(window.innerWidth, window.innerHeight);
@@ -104,7 +106,8 @@ let camInside = false;              // the camera is so close (looking up) that 
 let fpsFrames = 0, fpsTime = 0;     // the frame rate, counted over half a second
 let running = false, T = 0, stars = 0, lastCrime = -99, lastWitness = -99, feedTimer = 0;
 let bannerTimer = 0, lastDecay = 0;
-let kick = 0, landDip = 0, stepDist = 0, walkAmt = 0, flashT = 0;   // the feel: the recoil, the landing, the steps, the walk, the muzzle flash
+let kick = 0, landDip = 0, stepDist = 0, walkAmt = 0, flashT = 0;
+let carBraking = false;   // the brake pedal or handbrake is on in the car you drive (for the brake lights)   // the feel: the recoil, the landing, the steps, the walk, the muzzle flash
 const minimap = makeMinimap($('minimap'));
 // The whole city (map.js): opened by the MAP button or a double tap on the minimap. A tapped spot is teleported to.
 const openFullMap = () => { if (running && !fullMap.isOpen()) fullMap.open(P); };
@@ -200,6 +203,12 @@ function fire() {
   const wall = wallDistance(ox, oz, dx, dz, SHOT_RANGE);
   const hit = people.shoot(ox, oy, oz, dx, dy, dz, Math.min(SHOT_RANGE, wall));
   showTracer(ox, oy, oz, dx, dy, dz, hit ? hit.dist : Math.min(SHOT_RANGE, wall));
+  // where the shot ends: a spray off a person, or sparks and dust off a wall (wall is a distance across the ground,
+  // so along the aimed ray it is wall / cp); and the brass thrown out to the right of the gun
+  if (hit) bulletImpact(ox + dx * hit.dist, oy + dy * hit.dist, oz + dz * hit.dist, 'flesh');
+  else if (wall < SHOT_RANGE) { const d = wall / Math.max(cp, 0.2); bulletImpact(ox + dx * d, oy + dy * d, oz + dz * d, 'wall'); }
+  const [rx, rz] = rightOf(cam.yaw);
+  ejectCasing(ox + rx * 0.3, oy - 0.2, oz + rz * 0.3, rx, rz);
   // someone sees it: they run, and the police hear about it
   if (people.witnesses(P.x, P.z, 25) > 0 && T - lastWitness > 2) {
     lastWitness = T;
@@ -293,6 +302,7 @@ function step(dt) {
     bumpCars(c, cars);
     sync(c);
     carMotion(c, dt, i.brake);                    // the body leans, dips and bobs; the wheels turn and spin
+    carBraking = !!(i.brake || (i.sy < -0.2 && c.v > 0.5));   // the brake lights: the pedal, or the handbrake, while moving forward
     P.x = c.x; P.z = c.z; P.h = c.h;
     if (take('act')) getOut();
   } else {
@@ -497,6 +507,8 @@ function frame(now) {
   weather.update(simDt, camera.position);   // the weather eases on, the lightning strikes, and the rain falls round the camera
   const drivingNow = P.inCar && P.dead <= 0 ? P.inCar : null;
   updateCarFx(simDt, drivingNow);          // the tyre smoke, the squeal and the view at speed (carfx.js)
+  updateBrakeGlow(drivingNow, !!drivingNow && carBraking);   // the red glow at the tail lights while braking (carfx.js)
+  updateImpacts(simDt);                    // the sparks, dust and casings fly and fall (impacts.js)
   if (drivingNow) driveHud(drivingNow);    // the gauge, gear, revs and wheel (driving.js)
   updateGrass(camera.position, now / 1000, { x: P.x, z: P.z, dt: raw });   // the wind's clock, the blades the player bends, the grass grown around the camera (grass.js)
   updateWater(camera);                   // the water near the camera refracts; the rest uses the simpler material (water.js)

@@ -17,6 +17,17 @@ let shake = 0, rumble = 0, fov = BASE_FOV, squealing = false;
 const rearAcc = [0, 0];              // smoke waiting to be made, per rear wheel
 const sizes = { s0: 0.45, s1: 2.4 };
 
+// skid marks: a dark strip on the road where a rear wheel slides. They are kept in one ring of quads (two triangles
+// each), so they take one draw call, and a new mark replaces the oldest.
+const SKID_N = 480, SKID_HALF = 0.14, SKID_STEP = 0.3;   // marks kept, half the width of a mark, metres between marks
+const skidPos = new Float32Array(SKID_N * 6 * 3);
+let skidNext = 0, skidMesh = null;
+const skidLast = [null, null];      // where each rear wheel last left a mark (null: not sliding)
+
+// the brake lights: a red glow at each tail light of the car you drive, while braking (local x and z in the car's frame)
+const TAIL_AT = [[-0.62, -2.4], [0.62, -2.4]];
+let brakeGlow = null;
+
 const VERT = `
 attribute float aSize;
 attribute float aAlpha;
@@ -53,6 +64,66 @@ export function initCarFx(scene, rend, cam) {
   points = new THREE.Points(geo, mat);
   points.frustumCulled = false;
   scene.add(points);
+
+  const sg = new THREE.BufferGeometry();
+  sg.setAttribute('position', usage(new THREE.BufferAttribute(skidPos, 3)));   // all zero until a mark is laid
+  skidMesh = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({
+    color: 0x151515, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,   // sits on the road without flickering
+  }));
+  skidMesh.frustumCulled = false;
+  scene.add(skidMesh);
+
+  const glowTex = glowTexture();
+  brakeGlow = TAIL_AT.map(() => {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowTex, color: 0xff2a1a, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false,
+    }));
+    sp.scale.set(1.1, 1.1, 1);
+    sp.visible = false;
+    scene.add(sp);
+    return sp;
+  });
+}
+
+// a soft white dot that fades out at its edge; the sprites tint it red
+function glowTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 64;
+  const g = cv.getContext('2d');
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,1)');
+  gr.addColorStop(0.35, 'rgba(255,255,255,0.55)');
+  gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(cv);
+}
+
+// one mark: a strip on the road from (ax, az) to (bx, bz), just above the ground
+function addSkid(ax, az, bx, bz) {
+  const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
+  if (len < 1e-4) return;
+  const nx = (-dz / len) * SKID_HALF, nz = (dx / len) * SKID_HALF;
+  const corners = [[ax + nx, az + nz], [ax - nx, az - nz], [bx - nx, bz - nz], [bx + nx, bz + nz]];
+  const v = corners.map(([x, z]) => [x, groundY(x, z) + 0.05, z]);
+  const tri = [v[0], v[1], v[2], v[0], v[2], v[3]];
+  const base = skidNext * 18;
+  tri.forEach((q, k) => { skidPos[base + k * 3] = q[0]; skidPos[base + k * 3 + 1] = q[1]; skidPos[base + k * 3 + 2] = q[2]; });
+  skidNext = (skidNext + 1) % SKID_N;
+  skidMesh.geometry.attributes.position.needsUpdate = true;
+}
+
+// the brake glows sit at the tail lights of the car you drive; they are hidden unless it is braking
+export function updateBrakeGlow(car, braking) {
+  if (!brakeGlow) return;
+  brakeGlow.forEach((sp, k) => {
+    sp.visible = !!car && braking;
+    if (!sp.visible) return;
+    const c = Math.cos(car.h), s = Math.sin(car.h), [lx, lz] = TAIL_AT[k];
+    const wx = car.x + s * lz + c * lx, wz = car.z + c * lz - s * lx;
+    sp.position.set(wx, groundY(wx, wz) + 0.74, wz);
+  });
 }
 
 function spawn(x, y, z, vx, vy, vz, secs) {
@@ -82,6 +153,8 @@ export function shakeOffset(now) {
 export function updateCarFx(dt, car) {
   const onCar = !!car;
   const speedFrac = onCar ? Math.min(1, Math.abs(car.v) / 46) : 0;
+  // a skid mark starts again from where a slide begins, not from the end of an old one
+  if (!onCar || !car.ride || car.ride.slip <= 0.15 || Math.abs(car.v) <= 4) { skidLast[0] = null; skidLast[1] = null; }
 
   // the tyres: smoke from the rear wheels while they slide
   if (onCar && car.ride && dt > 0) {
@@ -90,6 +163,11 @@ export function updateCarFx(dt, car) {
     if (sliding) {
       const c = Math.cos(car.h), s = Math.sin(car.h);
       REAR.forEach(([lx, lz], w) => {
+        // the mark on the road under this wheel, laid in strips as the wheel moves on
+        const rwx = car.x + s * lz + c * lx, rwz = car.z + c * lz - s * lx;
+        const last = skidLast[w];
+        if (!last) skidLast[w] = [rwx, rwz];
+        else if (Math.hypot(rwx - last[0], rwz - last[1]) > SKID_STEP) { addSkid(last[0], last[1], rwx, rwz); skidLast[w] = [rwx, rwz]; }
         rearAcc[w] += 55 * r.slip * dt;
         while (rearAcc[w] >= 1) {
           rearAcc[w] -= 1;

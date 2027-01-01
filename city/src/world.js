@@ -646,43 +646,57 @@ export function buildWorld(scene) {
     leafDepths.push(swayDepthMaterial(leafDepthMaterial(v)));
   }
   const qCard = new THREE.Quaternion(), eCard = new THREE.Euler();
+  const TREE_CELL = 120;     // metres: the trees are grouped in cells this size, so the cells out of view are not drawn
   for (const kind of ['neem', 'cone', 'umbrella']) {
     const P = TREE_KIND[kind], list = TREE[kind];
     if (!list.length) continue;
     const pal = P.palette.map((h) => new THREE.Color(h));
     // each tree's size, tint and frame, drawn first from tv (its own source)
     const info = list.map(() => ({ sc: 0.78 + tv() * 0.5, tint: TINTS[Math.floor(tv() * TINTS.length)], f: Math.floor(tv() * FRAMES) }));
-    const counts = new Array(FRAMES).fill(0);
-    info.forEach((T) => { counts[T.f]++; });
-    const woodM = [];
-    for (let f = 0; f < FRAMES; f++) {
-      const m = new THREE.InstancedMesh(growWood(SEED[kind] * 10 + f, P.crown * 0.7, 3, P.girth), bark, Math.max(1, counts[f]));
-      m.count = counts[f];
-      m.castShadow = true;
-      scene.add(m);
-      woodM.push(m);
+    // the cells: each holds its own wood and leaf meshes, sized from its trees (flora.js groups its bushes the same way),
+    // so a cell out of view is culled as a whole, and the shadow pass draws only the cells near the player
+    const cells = new Map();
+    const cellOf = (tx, tz) => Math.floor(tx / TREE_CELL) + ',' + Math.floor(tz / TREE_CELL);
+    list.forEach(([tx, tz], t) => {
+      const key = cellOf(tx, tz);
+      if (!cells.has(key)) cells.set(key, { trees: 0, frames: new Array(FRAMES).fill(0) });
+      const cell = cells.get(key);
+      cell.trees++; cell.frames[info[t].f]++;
+    });
+    const woodGeo = [];
+    for (let f = 0; f < FRAMES; f++) woodGeo.push(growWood(SEED[kind] * 10 + f, P.crown * 0.7, 3, P.girth));
+    for (const cell of cells.values()) {
+      cell.wood = woodGeo.map((geo, f) => {
+        const m = new THREE.InstancedMesh(geo, bark, Math.max(1, cell.frames[f]));
+        m.count = 0;
+        m.castShadow = true;
+        scene.add(m);
+        return { m, n: 0 };
+      });
     }
     // the crown: a cloud of leaf cards around each clump of the kind. Each card stores its tree's base, so the wind
     // (wind.js) moves the crown from the ground up.
     // one mesh per leaf shape, so each card can take its shape's picture
-    const nLeaf = list.length * P.blobs * P.leaves;
-    const crowns = leafMats.map((mat, v) => {
-      const geo = leafCardGeometry();
-      const base = new Float32Array(nLeaf * 3), axis = new Float32Array(nLeaf * 3);
-      geo.setAttribute('aBase', new THREE.InstancedBufferAttribute(base, 3));
-      geo.setAttribute('aAxis', new THREE.InstancedBufferAttribute(axis, 3));
-      const m = new THREE.InstancedMesh(geo, mat, nLeaf);
-      m.customDepthMaterial = leafDepths[v];
-      m.count = 0;
-      m.castShadow = true; m.receiveShadow = true;
-      scene.add(m);
-      return { m, base, axis, n: 0 };
-    });
-    const fill = new Array(FRAMES).fill(0);
+    for (const cell of cells.values()) {
+      const nLeaf = cell.trees * P.blobs * P.leaves;
+      cell.crowns = leafMats.map((mat, v) => {
+        const geo = leafCardGeometry();
+        const base = new Float32Array(nLeaf * 3), axis = new Float32Array(nLeaf * 3);
+        geo.setAttribute('aBase', new THREE.InstancedBufferAttribute(base, 3));
+        geo.setAttribute('aAxis', new THREE.InstancedBufferAttribute(axis, 3));
+        const m = new THREE.InstancedMesh(geo, mat, nLeaf);
+        m.customDepthMaterial = leafDepths[v];
+        m.count = 0;
+        m.castShadow = true; m.receiveShadow = true;
+        scene.add(m);
+        return { m, base, axis, n: 0 };
+      });
+    }
     list.forEach(([tx, tz], t) => {
       const ty = groundY(tx, tz), { sc, tint, f } = info[t];
+      const cell = cells.get(cellOf(tx, tz));
       mz.compose(new THREE.Vector3(tx, ty, tz), new THREE.Quaternion(), new THREE.Vector3(sc, sc, sc));
-      woodM[f].setMatrixAt(fill[f]++, mz);
+      cell.wood[f].m.setMatrixAt(cell.wood[f].n++, mz);
       const bs = P.w * 0.5 * P.lump * sc;      // the clump's radius
       const leafSize = P.w * 0.34 * sc;         // a leaf card's size, before its own random scale
       const RIM = P.r[0] * sc * 0.9;            // the crown's rim: no leaf goes out past it sideways
@@ -701,7 +715,7 @@ export function buildWorld(scene) {
           const reach = Math.hypot(px - tx, pz - tz);
           if (reach > RIM) { px = tx + (px - tx) * RIM / reach; pz = tz + (pz - tz) * RIM / reach; }
           mz.compose(new THREE.Vector3(px, py, pz), qCard.setFromEuler(eCard), new THREE.Vector3(s, s, s));
-          const c = crowns[Math.floor(rand() * LEAF_SHAPES)];
+          const c = cell.crowns[Math.floor(rand() * LEAF_SHAPES)];
           c.m.setMatrixAt(c.n, mz);
           // each leaf takes a palette green and its own brightness, so no two leaves in a clump match
           const shade = 0.82 + 0.36 * lv();
@@ -712,13 +726,15 @@ export function buildWorld(scene) {
         }
       }
     });
-    woodM.forEach((m) => { m.instanceMatrix.needsUpdate = true; });
-    for (const c of crowns) {
-      c.m.count = c.n;
-      c.m.instanceMatrix.needsUpdate = true;
-      if (c.m.instanceColor) c.m.instanceColor.needsUpdate = true;
-      c.m.geometry.attributes.aBase.needsUpdate = true;
-      c.m.geometry.attributes.aAxis.needsUpdate = true;
+    for (const cell of cells.values()) {
+      for (const w of cell.wood) { w.m.count = w.n; w.m.instanceMatrix.needsUpdate = true; }
+      for (const c of cell.crowns) {
+        c.m.count = c.n;
+        c.m.instanceMatrix.needsUpdate = true;
+        if (c.m.instanceColor) c.m.instanceColor.needsUpdate = true;
+        c.m.geometry.attributes.aBase.needsUpdate = true;
+        c.m.geometry.attributes.aAxis.needsUpdate = true;
+      }
     }
   }
 

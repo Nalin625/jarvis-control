@@ -316,6 +316,8 @@ void tLayer(float layer, vec2 t, vec2 dtx, vec2 dty, out vec3 alb, out float rou
     for (int i = 0; i < 2; i++) {
       vec2 cell = p + vec2(float(i), float(j));
       float w = (i == 0 ? 1.0 - sh.x : sh.x) * (j == 0 ? 1.0 - sh.y : sh.y);
+      // most of a cell is one tile alone (w is exactly 0 for the others), so the far cells are not sampled at all
+      if (w <= 0.0) continue;
       vec2 off = tHash(cell + layer * vec2(13.0, 7.0));
       if (layer > 2.5) off = floor(off * 2.0) * 0.5;   // concrete: half-tile shifts keep the joints where they are
       // grass, soil and gravel: each cell also turns its tile a quarter turn or mirrors it, so neighbours never line up

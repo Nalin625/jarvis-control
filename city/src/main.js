@@ -5,7 +5,7 @@ import { createLighting, tuneMaterials } from './lighting.js';
 import { buildContactShade } from './contact.js';
 import { createPeople } from './people.js';
 import { makeHuman } from './humans.js';
-import { makeCar, sync, drive, bumpCars, driveTraffic, policeStep, spawnPolice, spawnTraffic, spawnParked, spawnSupercars, inSolid, drawCarParts } from './vehicles.js';
+import { makeCar, sync, drive, bumpCars, driveTraffic, policeStep, spawnPolice, spawnTraffic, spawnParked, spawnSupercars, inSolid, drawCarParts, updateSuperLod } from './vehicles.js';
 import { groundY } from './layout.js';
 import { buildSkyline } from './skyline.js';
 import { createSky } from './sky.js';
@@ -350,8 +350,8 @@ function step(dt) {
   }
   if (P.ammo === 0 && P.reload <= 0 && P.dead <= 0) P.reload = RELOAD;
 
-  // a supercar farther than 50 m casts no shadow: it is too small to see, and its shadow costs a draw per material
-  for (const c of cars) if (c.own) c.g.castShadow = Math.hypot(c.x - P.x, c.z - P.z) < 50;
+  // the supercars' near and far levels, and which of them casts a shadow (vehicles.js)
+  updateSuperLod(cars, P.x, P.z);
 
   // cars: traffic, parked, the player's car knocking people over, and police
   for (const c of cars) {

@@ -8,6 +8,7 @@ import { groundY } from './layout.js';
 import { contactBlob } from './contact.js';
 import { paintGrain, paintNormal, paintRough, glassSheen, rimSpokes, rimMetal, treadNormal, lensGlow, applyPbr } from './surfaces.js';
 import { SUPERCARS, supercarGeometry } from './supercars.js';
+import { superGlass, superTyre, superRim, superTrim } from './supermats.js';
 
 const MAX_SPEED = 26, MAX_REVERSE = 8;
 const BODY = 1.8;            // collision radius of a car, in metres
@@ -142,19 +143,42 @@ export function drawCarParts(list) {
 // ---- supercars: long, low, glossy and quick ----------------------------------------------------------
 // Their paint is a deeper candy coat than the ordinary cars'. The glass, tyres, rims, trim and lights are the same
 // materials the ordinary cars use, so the shared lighting and reflections apply to them too.
+// Metallic paint: a metal base (metalness 0.55) under a clear coat, so the scene's reflections show in it. The paint maps come
+// from surfaces.js, which caches them, so every car shares the same textures.
 const superPaint = (c) => new THREE.MeshPhysicalMaterial({ color: c, map: paintGrain(), normalMap: paintNormal(),
-  normalScale: new THREE.Vector2(0.2, 0.2), roughnessMap: paintRough(), roughness: 0.22, metalness: 0.3,
-  clearcoat: 1, clearcoatRoughness: 0.04 });
+  normalScale: new THREE.Vector2(0.2, 0.2), roughnessMap: paintRough(), roughness: 0.28, metalness: 0.55,
+  clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.2 });
 export const SUPER_COLOURS = [0xd7261e, 0xff7a00, 0xf2c200, 0x0f4c9c, 0x0d0d10, 0xf4f4f1, 0x0e8a5a, 0x6a1b9a, 0x00a8c6, 0x9aa3ad];
 
+// Each supercar has a near level (hi) and a far level (lo), and only one is shown at a time (updateSuperLod).
 function makeSupercarMesh(design, colour) {
   const g = new THREE.Group();
-  // the material order matches the groups in supercars.js: paint, glass, tyre, rim, trim, lamp, tail light
-  const mesh = new THREE.Mesh(supercarGeometry(design), [superPaint(colour), glass, tyre, rim, trim, lamp, tail]);
-  mesh.castShadow = true; mesh.receiveShadow = true;
-  g.add(mesh);
+  // the material order matches the groups baked by make_supercars.py: paint, glass, tyre, rim, trim, lamp, tail light
+  const mats = [superPaint(colour), superGlass, superTyre, superRim, superTrim, lamp, tail];
+  const geo = supercarGeometry(design);
+  const hi = new THREE.Mesh(geo.hi, mats), lo = new THREE.Mesh(geo.lo, mats);
+  hi.receiveShadow = lo.receiveShadow = true;
+  lo.visible = false;
+  g.add(hi, lo);
+  g.userData.hi = hi; g.userData.lo = lo;
   g.add(contactBlob(4.8, 2.6));
   return g;
+}
+
+// The supercars' level of detail, set each step from the player's position (distances in metres). A car within LOD_NEAR
+// is drawn at hi, and one beyond it at lo; the change has a margin so a car at the edge does not flicker. Only a hi car within
+// SHADOW_NEAR casts a shadow. The flag is set on each mesh: a group's castShadow does nothing.
+const LOD_NEAR = 60, LOD_MARGIN = 6, SHADOW_NEAR = 50;
+export function updateSuperLod(cars, px, pz) {
+  for (const c of cars) {
+    if (!c.own) continue;
+    const hi = c.g.userData.hi, lo = c.g.userData.lo;
+    if (!hi) continue;
+    const d = Math.hypot(c.x - px, c.z - pz);
+    const near = hi.visible ? d < LOD_NEAR + LOD_MARGIN : d < LOD_NEAR;
+    if (hi.visible !== near) { hi.visible = near; lo.visible = !near; }
+    hi.castShadow = near && d < SHADOW_NEAR;
+  }
 }
 
 export function makeCarMesh(colour, police) {
@@ -401,7 +425,7 @@ export function spawnParked(scene, n, list, rand) {
 }
 
 // Supercars: some are parked on the kerbs (steal one and it is much quicker than an ordinary car), and some drive the
-// roads as fast traffic. Each is one of the designs in supercars.js, in a random candy colour.
+// roads as fast traffic. Each is one of the designs in supercars.js, in a random candy colour unless the design has its own paint.
 export function spawnSupercars(scene, nParked, nTraffic, list, px, pz, rand) {
   const L = WORLD.L;
   const pick = (a) => a[Math.floor(rand() * a.length)];
@@ -411,7 +435,7 @@ export function spawnSupercars(scene, nParked, nTraffic, list, px, pz, rand) {
     if (pc.len < 30) continue;
     const s = 12 + rand() * (pc.len - 24);
     const q = L.pointOn(pc, s);
-    const design = pick(SUPERCARS), colour = pick(SUPER_COLOURS);
+    const design = pick(SUPERCARS), colour = design.paint ?? pick(SUPER_COLOURS);
     if (parked < nParked) {
       const side = rand() < 0.5 ? 1 : -1;
       const off = side * (pc.w / 2 - 1.8);
